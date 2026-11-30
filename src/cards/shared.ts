@@ -327,14 +327,35 @@ export async function getHtml(url: string, options?: CardOptions): Promise<{ sta
  * add a dead link to the channel.
  *
  * Candidates are ordered best rendition first.
+ * If a caller marks preferred renditions, try those attachments first, then
+ * their follow-up (only with a known size), before trying other attachments.
  */
-export async function attachMedia(candidates: string | string[] | null, options: CardOptions = {}, name = 'video.mp4'): Promise<Media> {
+export async function attachMedia(
+  candidates: string | string[] | null,
+  options: CardOptions = {},
+  preferFollowUpFor?: (url: string) => boolean,
+): Promise<Media> {
   const urls = [candidates].flat().filter((url): url is string => Boolean(url));
   if (urls.length === 0) return { kind: 'none' };
 
-  const media = await downloadMedia(urls, options, name);
+  let preferredRefused: RefusedMedia[] | undefined;
+  let remaining = urls;
+  if (preferFollowUpFor) {
+    const preferred: string[] = [];
+    remaining = [];
+    for (const url of urls) (preferFollowUpFor(url) ? preferred : remaining).push(url);
+    if (preferred.length > 0) {
+      const media = await downloadMedia(preferred, options);
+      if (media.files) return { kind: 'attached', files: media.files };
+      const url = followUpOf(media.refused, false);
+      if (url) return { kind: 'follow_up', url };
+      preferredRefused = media.refused;
+    }
+  }
+
+  const media = await downloadMedia(remaining, options);
   if (media.files) return { kind: 'attached', files: media.files };
-  const url = followUpOf(media.refused);
+  const url = followUpOf(preferredRefused ? [...preferredRefused, ...media.refused] : media.refused);
   return url ? { kind: 'follow_up', url } : { kind: 'none' };
 }
 
@@ -358,12 +379,12 @@ export function playback(media: Media): Playback & { files: CardFile[] } {
  * candidate either, and one that declared no size is still worth the try.
  * Refused files are best first; size is 0 when the server did not declare it.
  */
-function followUpOf(refused: RefusedMedia[]): string | null {
+function followUpOf(refused: RefusedMedia[], allowUnknownSize = true): string | null {
   if (refused.length === 0) return null;
   const known = refused.filter((item) => item.size > 0);
   const playable = known.filter((item) => item.size <= MAX_UNFURL_BYTES);
   if (playable.length > 0) return playable.reduce((a, b) => (b.size > a.size ? b : a)).url;
-  if (known.length > 0) return null;
+  if (known.length > 0 || !allowUnknownSize) return null;
   return refused[0].url;
 }
 

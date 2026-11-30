@@ -243,6 +243,28 @@ test('a quoted video that can still play becomes a follow-up link, not a poster'
   assert.equal(card!.embeds[0]!.image, undefined, 'the player brings its own frame');
 });
 
+test('Threads still attaches a smaller rendition when the first could be a follow-up', async () => {
+  const hd = 'https://cdn.example/1280x720/video.mp4';
+  const sd = 'https://cdn.example/640x360/video.mp4';
+  const post = {
+    code: 'VideoPost01',
+    user: { username: 'someone' },
+    caption: { text: 'Video' },
+    media_type: 2,
+    video_versions: [{ url: hd }, { url: sd }],
+  };
+  const script = `<script type="application/json" data-sjs>${JSON.stringify({ data: { media: post } })}</script>`;
+  const { impl } = fakeFetch([
+    ['https://www.threads.com/', `<html><body>${script}</body></html>`],
+    [hd, () => new Response(null, { headers: { 'content-length': '11280303' } })],
+    [sd, () => new Response('360p')],
+  ]);
+  const [card] = await buildCards('https://www.threads.com/@someone/post/VideoPost01', { fetchImpl: impl });
+  assert.ok(card);
+  assert.deepEqual(card.files, [{ attachment: Buffer.from('360p'), name: 'video.mp4' }]);
+  assert.equal(card.followUp, undefined);
+});
+
 test('Threads card says so when the page carries no post', async () => {
   // What Threads serves for a deleted post, or one limited to some audiences.
   const { impl } = fakeFetch([['https://www.threads.com/', '<html><head><title>Threads</title></head></html>']]);
