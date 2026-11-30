@@ -3,9 +3,12 @@ import test from 'node:test';
 
 import { buildCards } from '../../src/cards/index.ts';
 import { progressiveUrls } from '../../src/cards/shared.ts';
+import { sendReply } from '../../src/reply.ts';
+import type { ReplyTarget } from '../../src/reply.ts';
 import { fakeFetch, fixture, imageResponse, jsonResponse } from '../../test-support/harness.ts';
 
 const X_VIDEO = fixture('x-video.json');
+const X_OPENCODE = fixture('x-opencode-video.json');
 const X_TEXT = fixture('x-text.json');
 const X_TWO_PHOTOS = fixture('x-two-photos.json');
 const X_QUOTE_PHOTOS = fixture('x-quote-photos.json');
@@ -80,28 +83,52 @@ test('a video over the budget becomes a follow-up, not a dead poster', async () 
   assert.equal(card.followUp, X_VIDEO.tweet.media.all[0].url);
 });
 
-test('a rendition over the budget is skipped so a smaller one can play', async () => {
-  // Shaped like the real OHIOISONFIRE video: a high-bitrate rendition over the
-  // upload limit, and a lower one that fits.
-  const tweet = structuredClone(X_VIDEO);
-  const big = 'https://video.twimg.com/amplify_video/1/vid/1280x720/big.mp4?tag=12';
-  const small = 'https://video.twimg.com/amplify_video/1/vid/640x360/small.mp4?tag=12';
-  tweet.tweet.media.all[0].url = big;
-  tweet.tweet.media.all[0].formats = [
-    { url: big, bitrate: 2176000, container: 'mp4' },
-    { url: small, bitrate: 832000, container: 'mp4' },
-  ];
-  const { impl, calls } = fakeFetch([
-    ['https://api.fxtwitter.com/', tweet],
-    [big, new Response(MP4_BYTES, { status: 200, headers: { 'content-length': String(11_000_000) } })],
-    [small, mp4Response()],
+const OPENCODE_URL = 'https://x.com/opencode/status/2127112496519528559';
+const [SD_URL, HD_URL, FULL_HD_URL, UHD_URL] = X_OPENCODE.tweet.media.all[0].formats.map(
+  (format: { url: string }) => format.url,
+) as [string, string, string, string];
+
+async function opencodeReply(hdBytes: number | null = 11_280_303, fullHdBytes = 35_030_337) {
+  const media = (bytes: number, body: BodyInit | null = null) => new Response(body, {
+    headers: { 'content-length': String(bytes), 'content-type': 'video/mp4' },
+  });
+  const { impl } = fakeFetch([
+    ['https://api.fxtwitter.com/opencode/status/2127112496519528559', X_OPENCODE],
+    [UHD_URL, () => media(100_787_588)],
+    [FULL_HD_URL, () => media(fullHdBytes)],
+    [HD_URL, () => hdBytes === null ? new Response(null, { status: 404 }) : media(hdBytes, '720p')],
+    [SD_URL, () => media(3_887_560, '360p')],
   ]);
+  const replies: Parameters<ReplyTarget<void>['reply']>[0][] = [];
+  const followUps: Parameters<ReplyTarget<void>['channel']['send']>[0][] = [];
+  await sendReply({
+    reply: async (payload) => { replies.push(payload); },
+    channel: { send: async (payload) => { followUps.push(payload); } },
+  }, { lines: [], cards: await buildCards(OPENCODE_URL, { fetchImpl: impl }) });
+  assert.equal(replies.length, 1);
+  return { reply: replies[0]!, followUps };
+}
 
-  const [card] = await buildCards('https://x.com/someone/status/2117280148445962692', { fetchImpl: impl });
+test('X replies with a 720p follow-up instead of a 360p attachment', async () => {
+  const { reply, followUps } = await opencodeReply();
+  assert.equal(reply.files, undefined);
+  assert.deepEqual(followUps, [
+    { content: `[▶ Play video](${HD_URL})`, allowedMentions: { parse: [] } },
+  ]);
+});
 
-  assert.equal(card!.files.length, 1);
-  assert.deepEqual(card!.files[0]!.attachment, MP4_BYTES);
-  assert.ok(calls.some((c) => c.url === small), 'the smaller rendition was tried');
+test('X replies with the 360p attachment when 720p is unavailable or too large to unfurl', async () => {
+  for (const bytes of [null, 15_000_001]) {
+    const { reply, followUps } = await opencodeReply(bytes);
+    assert.deepEqual(reply.files, [{ attachment: Buffer.from('360p'), name: 'video.mp4' }]);
+    assert.deepEqual(followUps, []);
+  }
+});
+
+test('X attaches 720p if it fits, even when 1080p qualifies for a follow-up', async () => {
+  const { reply, followUps } = await opencodeReply(9_500_000, 13_000_000);
+  assert.deepEqual(reply.files, [{ attachment: Buffer.from('720p'), name: 'video.mp4' }]);
+  assert.deepEqual(followUps, []);
 });
 
 test('X video picks the MP4 when the default rendition is an HLS playlist', async () => {

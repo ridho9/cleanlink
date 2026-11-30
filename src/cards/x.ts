@@ -176,8 +176,8 @@ async function buildXCard({ match, raw }: CardInput, options: CardOptions): Prom
   // The video is fetched before the images are chosen, because a successful
   // download changes what a poster frame is worth: once the player is in the
   // message, the frame repeats the video's own first second.
-  const video = videoUrls(tweet.media?.all) ?? videoUrls(tweet.quote?.media?.all);
-  const played = await attachMedia(video, options);
+  const video = videoRenditions(tweet.media?.all) ?? videoRenditions(tweet.quote?.media?.all);
+  const played = await attachMedia(video?.urls ?? null, options, video?.preferFollowUpFor);
   const playing = played.kind !== 'none';
 
   // The main tweet's picture first, then the quoted tweet's. A quote can carry
@@ -277,15 +277,8 @@ async function buildXCard({ match, raw }: CardInput, options: CardOptions): Prom
   return { embeds, ...playedCard };
 }
 
-/**
- * The MP4 renditions of the first video or GIF, best first.
- *
- * X offers several bitrates and the default one can exceed Discord's upload
- * limit; a smaller rendition is still worth attaching, so every MP4 is a
- * candidate and `downloadMedia` takes the first that fits. HLS playlists
- * (`.m3u8`) are skipped: Discord cannot play them.
- */
-function videoUrls(media: XMedia[] = []): string[] | null {
+/** The MP4 renditions of the first video or GIF; Discord cannot play HLS. */
+function videoRenditions(media: XMedia[] = []) {
   for (const item of media) {
     if (item.type !== 'video' && item.type !== 'gif') continue;
 
@@ -295,9 +288,17 @@ function videoUrls(media: XMedia[] = []): string[] | null {
       .map((format) => format.url);
 
     const urls = [...new Set([item.url, ...mp4s])].filter((url): url is string => Boolean(url) && /\.mp4(\?|$)/.test(url ?? ''));
-    if (urls.length > 0) return urls;
+    if (urls.length > 0) {
+      return { urls, preferFollowUpFor: item.type === 'video' ? isHdRendition : undefined };
+    }
   }
   return null;
+}
+
+/** X's MP4 paths carry dimensions. Use the shorter side for portrait video too. */
+function isHdRendition(url: string): boolean {
+  const match = /\/vid\/(?:[^/?]+\/)?(\d+)x(\d+)\//.exec(url);
+  return match !== null && Math.min(Number(match[1]), Number(match[2])) >= 720;
 }
 
 /**
