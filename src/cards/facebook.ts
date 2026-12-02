@@ -185,19 +185,16 @@ function blockedVideoCard(html: string, href: string): BuiltCard | null {
   };
 }
 
-/**
- * Download an unplayable Facebook video with yt-dlp and attach it.
- *
- * Facebook serves the player only to a browser that runs its JavaScript, so an
- * anonymous fetch sees "this video cannot be played" while a logged-out browser
- * plays it fine. yt-dlp speaks the same API and can hand back the file.
- *
- * Optional by design: no yt-dlp, a video it cannot parse, or a file larger than
- * the message budget all mean no attachment, and the caller falls back to the
- * author-only card. Nothing here is on the path for any other site.
- */
-function isVideoPath(href: string): boolean {
-  return /\/(?:reel|videos|watch)\b/.test(new URL(href).pathname);
+/** The embed's canonical link identifies the post, unlike links in its caption. */
+function hasCanonicalVideo(html: string, embedUrl: string): boolean {
+  const head = /<head\b[^>]*>([\s\S]*?)<\/head\s*>/i.exec(html)?.[1];
+  if (!head) return false;
+  const link = /<link(?=\s)[^>]*\srel\s*=\s*(["'])canonical\1[^>]*>/i.exec(head)?.[0];
+  const href = link && /\shref\s*=\s*(["'])(.*?)\1/i.exec(link)?.[2];
+  const url = href && URL.parse(decodeEntities(href), embedUrl);
+  return !!url && (url.protocol === 'https:' || url.protocol === 'http:') &&
+    (url.hostname === 'facebook.com' || url.hostname.endsWith('.facebook.com')) &&
+    /^\/(?:reel|(?:[^/]+\/)?videos)\/[^/]/.test(url.pathname);
 }
 
 /** Post thumbnails from the grid: everything on scontent that is not an avatar. */
@@ -370,16 +367,17 @@ async function fromEmbedPage({ match, href }: CardInput, options: CardOptions): 
     // One image per embed, same as every other builder.
     const embeds = [embed, ...imageEmbeds(href, FACEBOOK_BLUE, footer, images.slice(1))];
 
-    // A reel or a video post shows a poster frame here. The video itself is
-    // better when it can be had, so try yt-dlp and drop the poster when the
-    // attachment lands — the player brings its own frame.
-    if (isVideoPath(href)) {
+    // Direct video links and confirmed video stories use the original URL.
+    // Drop the still only when a player can take its place.
+    const directVideo = /\/(?:reel|videos|watch)\b/.test(via.pathname);
+    if (directVideo || (via.pathname === '/story.php' && hasCanonicalVideo(page.html, embedUrl))) {
       const files = await downloadVideo(href, options);
       if (files) {
         delete embed.image;
         return { embeds: [embed], files, video: 'attached' };
       }
-
+    }
+    if (directVideo) {
       // No merged file fits. A single-file rendition may still fit, or play
       // as a follow-up: Discord unfurls it when it arrives on its own. The URLs
       // are signed and expire, so they are only worth sending straight away.

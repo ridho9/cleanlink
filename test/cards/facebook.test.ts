@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test, { after, before } from 'node:test';
+import test, { after, before, type TestContext } from 'node:test';
 
 import { buildCards } from '../../src/cards/index.ts';
 import { fakeFetch, fixtureText } from '../../test-support/harness.ts';
@@ -131,6 +131,84 @@ test('a story.php or permalink.php post gets a card, one per story_fbid', async 
 
   assert.equal(cards.length, 2, 'the same story_fbid is one post, a different one is another');
   assert.ok(decodeURIComponent(calls[0].url).includes('story.php?story_fbid=122208791906443837'));
+});
+
+const STORY_URL = 'https://www.facebook.com/story.php?story_fbid=111111&id=222222';
+const STORY_VIDEO = fixtureText('facebook-story-video.html');
+const STORY_PICTURE = fixtureText('facebook-story-picture.html');
+const STORY_EMBED = 'https://www.facebook.com/plugins/post.php';
+
+async function recordStoryDownloads(t: TestContext, succeeds = false) {
+  const dir = await mkdtemp(join(tmpdir(), 'cleanlink-story-test-'));
+  const path = process.env.PATH;
+  t.after(async () => {
+    process.env.PATH = path;
+    await rm(dir, { recursive: true, force: true });
+  });
+  const calls = join(dir, 'calls');
+  await writeFile(calls, '');
+  await writeFile(join(dir, 'yt-dlp'), `#!/bin/sh
+out=
+while [ "$#" -gt 1 ]; do
+  if [ "$1" = "-o" ]; then out="$2"; shift; fi
+  shift
+done
+printf '%s\\n' "$1" >> "\${0%/*}/calls"
+${succeeds ? 'printf video > "$out"' : 'exit 1'}
+`, { mode: 0o755 });
+  process.env.PATH = `${dir}:${path}`;
+  return async () => (await readFile(calls, 'utf8')).split('\n').filter(Boolean);
+}
+
+test('a canonical Facebook video or reel attaches from the original story URL', async (t) => {
+  const downloads = await recordStoryDownloads(t, true);
+  for (const html of [STORY_VIDEO, STORY_VIDEO.replace(
+    'rel="canonical" href="https://www.facebook.com/example/videos/sample/333333/"',
+    'href="/reel/333333/" rel="canonical"',
+  )]) {
+    const { impl } = fakeFetch([[STORY_EMBED, html]]);
+    const [card] = await buildCards(STORY_URL, { fetchImpl: impl });
+
+    assert.ok(card);
+    assert.equal(card.url, STORY_URL);
+    assert.equal(card.video, 'attached');
+    assert.deepEqual(card.files, [{ name: 'video.mp4', attachment: Buffer.from('video') }]);
+    assert.equal(card.embeds[0].image, undefined);
+  }
+  assert.deepEqual(await downloads(), [STORY_URL, STORY_URL]);
+});
+
+test('a picture story ignores caption links and off-site canonical videos', async (t) => {
+  const downloads = await recordStoryDownloads(t);
+  for (const html of [STORY_PICTURE, STORY_PICTURE.replace(
+    'https://www.facebook.com/example/posts/111111',
+    'https://www.facebook.com.example.invalid/example/videos/333333/',
+  )]) {
+    const { impl } = fakeFetch([[STORY_EMBED, html]]);
+    const [card] = await buildCards(STORY_URL, { fetchImpl: impl });
+
+    assert.ok(card);
+    assert.equal(card.video, undefined);
+    assert.deepEqual(card.files, []);
+    assert.deepEqual(card.embeds[0].image, { url: 'https://scontent.example.invalid/picture.jpg' });
+  }
+  assert.deepEqual(await downloads(), []);
+});
+
+test('a video story keeps its still when the download fails', async (t) => {
+  const downloads = await recordStoryDownloads(t);
+  const { impl, calls } = fakeFetch([[STORY_EMBED, STORY_VIDEO]]);
+  const [card] = await buildCards(STORY_URL, { fetchImpl: impl });
+
+  assert.ok(card);
+  assert.equal(card.video, undefined);
+  assert.deepEqual(card.files, []);
+  assert.equal(card.embeds[0].description, 'Example video caption.');
+  assert.deepEqual(card.embeds[0].image, { url: 'https://scontent.example.invalid/poster.jpg' });
+  assert.deepEqual(await downloads(), [STORY_URL]);
+  assert.deepEqual(calls.map(({ url }) => url), [
+    `${STORY_EMBED}?href=${encodeURIComponent(STORY_URL)}&show_text=true`,
+  ]);
 });
 
 test('Facebook card retries once on an unexpected response', async () => {
