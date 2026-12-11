@@ -8,7 +8,10 @@ import {
   blockquote,
   clip,
   attachMedia,
+  downloadMedia,
   galleryFiles,
+  MAX_ATTACH_BYTES,
+  MAX_FILES,
   playback,
   escapeMarkdown,
   getJson,
@@ -16,7 +19,7 @@ import {
   statLine,
   X_BLUE,
 } from './shared.ts';
-import type { BuiltCard, CardEmbed, CardInput, CardOptions } from './shared.ts';
+import type { BuiltCard, CardEmbed, CardFile, CardInput, CardOptions } from './shared.ts';
 import { note } from '../trace.ts';
 
 type XAuthor = {
@@ -193,12 +196,23 @@ async function buildXCard({ match, raw }: CardInput, options: CardOptions): Prom
   }
   const author = tweet.author ?? {};
 
-  // The video is fetched before the images are chosen, because a successful
+  // The videos are fetched before the images are chosen, because a successful
   // download changes what a poster frame is worth: once the player is in the
   // message, the frame repeats the video's own first second.
-  const video = videoRenditions(tweet.media?.all) ?? videoRenditions(tweet.quote?.media?.all);
-  const played = await attachMedia(video?.urls ?? null, options, video?.preferFollowUpFor);
-  const playing = played.kind !== 'none';
+  //
+  // Every video and GIF plays, the main post's first, then the quoted post's.
+  // The first may go out as a follow-up when it is too large to attach; the
+  // rest are attached while the message has room (a post of four GIFs showed
+  // only the first, 2026-12-11).
+  const videos = [...(tweet.media?.all ?? []), ...(tweet.quote?.media?.all ?? [])].flatMap((item) => {
+    const renditions = videoRenditions(item);
+    return renditions ? [{ item, ...renditions }] : [];
+  });
+  const [lead, ...others] = videos;
+  const played = await attachMedia(lead?.urls ?? null, options, lead?.preferFollowUpFor);
+  const playedCard = playback(played);
+  const playing = new Set<XMedia>(played.kind === 'none' ? [] : [lead!.item]);
+  await attachMore(others, playedCard.files, playing, options);
 
   // The main tweet's picture first, then the quoted tweet's. A quote can carry
   // photos of its own and they were being dropped; the API exposes them as
@@ -273,9 +287,8 @@ async function buildXCard({ match, raw }: CardInput, options: CardOptions): Prom
   }
   if (!gallery && images.length > 1) embed.footer = { text: `Twitter · 1/${images.length}` };
 
-  const playedCard = playback(played);
   if (gallery) {
-    // An attached video is the first file; the pictures follow in post order,
+    // Attached videos are the first files; the pictures follow in post order,
     // named after their source so the quoted post's pictures are recognisable.
     const pictures = await galleryFiles([
       ...mainImages.map((url, index) => ({ url, name: `photo${index + 1}` })),
@@ -339,22 +352,39 @@ function fromVx(vx: VxTweet): XTweet {
   };
 }
 
-/** The MP4 renditions of the first video or GIF; Discord cannot play HLS. */
-function videoRenditions(media: XMedia[] = []) {
-  for (const item of media) {
-    if (item.type !== 'video' && item.type !== 'gif') continue;
+type Video = { item: XMedia; urls: string[] };
 
-    const mp4s = (item.formats ?? [])
-      .filter((format) => /\.mp4(\?|$)/.test(format.url ?? ''))
-      .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))
-      .map((format) => format.url);
-
-    const urls = [...new Set([item.url, ...mp4s])].filter((url): url is string => Boolean(url) && /\.mp4(\?|$)/.test(url ?? ''));
-    if (urls.length > 0) {
-      return { urls, preferFollowUpFor: item.type === 'video' ? isHdRendition : undefined };
-    }
+/**
+ * Attach the videos after the first, in order, while the message has room:
+ * `files` (the first video's, when attached) and `playing` grow in place. A
+ * video past the budget gets no follow-up of its own and keeps its poster.
+ */
+async function attachMore(videos: Video[], files: CardFile[], playing: Set<XMedia>, options: CardOptions) {
+  let filesLeft = (options.budget?.files ?? MAX_FILES) - files.length;
+  let bytesLeft = (options.budget?.bytes ?? MAX_ATTACH_BYTES) - files.reduce((total, file) => total + file.attachment.length, 0);
+  for (const [index, { item, urls }] of videos.entries()) {
+    if (filesLeft <= 0 || bytesLeft <= 0) break;
+    const media = await downloadMedia(urls, { ...options, budget: { bytes: bytesLeft } }, `video${index + 2}.mp4`);
+    if (!media.files) continue;
+    files.push(...media.files);
+    playing.add(item);
+    filesLeft -= media.files.length;
+    bytesLeft -= media.files.reduce((total, file) => total + file.attachment.length, 0);
   }
-  return null;
+}
+
+/** The MP4 renditions of a video or GIF, best first; Discord cannot play HLS. */
+function videoRenditions(item: XMedia) {
+  if (item.type !== 'video' && item.type !== 'gif') return null;
+
+  const mp4s = (item.formats ?? [])
+    .filter((format) => /\.mp4(\?|$)/.test(format.url ?? ''))
+    .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))
+    .map((format) => format.url);
+
+  const urls = [...new Set([item.url, ...mp4s])].filter((url): url is string => Boolean(url) && /\.mp4(\?|$)/.test(url ?? ''));
+  if (urls.length === 0) return null;
+  return { urls, preferFollowUpFor: item.type === 'video' ? isHdRendition : undefined };
 }
 
 /** X's MP4 paths carry dimensions. Use the shorter side for portrait video too. */
@@ -367,14 +397,14 @@ function isHdRendition(url: string): boolean {
  * Every image in a media list, full size.
  *
  * A photo contributes its `url`. A video or GIF contributes its poster frame
- * only while the video itself is not attached — the frame is the fallback for
+ * only while that video itself is not playing — the frame is the fallback for
  * when Discord cannot be handed the file, not a second copy of it.
  */
-function stills(media: XMedia[] = [], playing = false): string[] {
+function stills(media: XMedia[] = [], playing: Set<XMedia>): string[] {
   return media
     .map((item) => {
       if (item.type === 'photo') return item.url;
-      return playing ? null : item.thumbnail_url;
+      return playing.has(item) ? null : item.thumbnail_url;
     })
     .filter((url): url is string => Boolean(url));
 }

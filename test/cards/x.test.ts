@@ -472,10 +472,24 @@ test('a post fxtwitter cannot find is built from vxtwitter', async () => {
     'Umapyoi horsegirls\n(full animations in the usual place)\n\n💬 4 · 🔁 198 · ❤️ 3,091',
   );
   assert.equal(embed!.timestamp, new Date(VX_GIFS.date_epoch * 1000).toISOString());
-  // The first GIF plays as an attachment, so no poster frame repeats it.
-  assert.equal(card.files.length, 1);
-  assert.equal(card.files[0]!.name, 'video.mp4');
+  // Every GIF of the post plays, in post order, so no poster frame repeats one.
+  assert.deepEqual(card.files.map((file) => file.name), ['video.mp4', 'video2.mp4', 'video3.mp4', 'video4.mp4']);
   assert.equal(embed!.image, undefined);
+});
+
+test('a GIF past the message budget keeps its poster, and the others still play', async () => {
+  const third = VX_GIFS.media_extended[2];
+  const { impl } = fakeFetch([
+    ['https://api.fxtwitter.com/', FX_NOT_FOUND],
+    ['https://api.vxtwitter.com/', VX_GIFS],
+    [third.url, () => new Response(MP4_BYTES, { headers: { 'content-length': '20000000' } })],
+    ['https://video.twimg.com/', mp4Response()],
+  ]);
+  const [card] = await buildCards('https://x.com/pekott2/status/2131176473356648549', { fetchImpl: impl });
+
+  assert.deepEqual(card!.files.map((file) => file.name), ['video.mp4', 'video2.mp4', 'video4.mp4']);
+  assert.equal(card!.embeds[0]!.image!.url, third.thumbnail_url);
+  assert.equal(card!.embeds.length, 1);
 });
 
 test('a vxtwitter photo is shown beside its played video', async () => {
@@ -490,6 +504,8 @@ test('a vxtwitter photo is shown beside its played video', async () => {
   // vxtwitter names a photo `image`; it must still count as a picture.
   assert.equal(card.embeds[0]!.image!.url, 'https://pbs.twimg.com/media/HZLXm8ebcAAIvvF.jpg');
   assert.equal(card.embeds.length, 1);
+  // Both videos play; the photo between them is the picture.
+  assert.deepEqual(card.files.map((file) => file.name), ['video.mp4', 'video2.mp4']);
 });
 
 test('no card when neither fxtwitter nor vxtwitter has the post', async () => {
