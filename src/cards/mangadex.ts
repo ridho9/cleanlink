@@ -12,6 +12,7 @@
 
 import {
   authorBlock,
+  BOT_UA,
   clip,
   escapeMarkdown,
   getBytes,
@@ -24,7 +25,6 @@ import {
 import type { BuiltCard, CardEmbed, CardInput, CardOptions } from './shared.ts';
 
 const API = 'https://api.mangadex.org';
-const USER_AGENT = 'cleanlink (+https://github.com/ridho9/cleanlink)';
 
 /** Ratings whose cover goes out spoilered. `safe` and `suggestive` do not. */
 const SPOILERED: Record<string, true> = { erotica: true, pornographic: true };
@@ -94,7 +94,7 @@ function label(value: string | null | undefined): string | null {
 
 export async function buildMangadexCard({ match }: CardInput, options: CardOptions): Promise<BuiltCard | null> {
   const id = match[1]!.toLowerCase();
-  const api = { ...options, headers: { ...options.headers, 'user-agent': USER_AGENT } };
+  const api = { ...options, headers: { ...options.headers, 'user-agent': BOT_UA } };
   const [manga, stats] = await Promise.all([
     getJson<MangaResponse>(`${API}/manga/${id}?includes[]=cover_art&includes[]=author&includes[]=artist`, api),
     getJson<StatisticsResponse>(`${API}/statistics/manga/${id}`, api),
