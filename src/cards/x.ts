@@ -1,8 +1,10 @@
 // X: the fxtwitter API carries the full text, the avatar, the stats and the
-// quoted tweet. Discord's own X card shows a truncated title.
+// quoted tweet. Discord's own X card shows a truncated title. vxtwitter is the
+// second source, for posts fxtwitter cannot read.
 
 import {
   authorBlock,
+  BOT_UA,
   blockquote,
   clip,
   attachMedia,
@@ -15,6 +17,7 @@ import {
   X_BLUE,
 } from './shared.ts';
 import type { BuiltCard, CardEmbed, CardInput, CardOptions } from './shared.ts';
+import { note } from '../trace.ts';
 
 type XAuthor = {
   name?: string;
@@ -51,6 +54,23 @@ type XTranslation = {
 };
 
 type XResponse = { code?: number; tweet?: XTweet | null };
+
+type VxMedia = { type?: string; url?: string; thumbnail_url?: string };
+
+type VxTweet = {
+  tweetID?: string;
+  text?: string;
+  lang?: string;
+  user_name?: string;
+  user_screen_name?: string;
+  user_profile_image_url?: string;
+  media_extended?: VxMedia[] | null;
+  qrt?: VxTweet | null;
+  date_epoch?: number;
+  replies?: unknown;
+  retweets?: unknown;
+  likes?: unknown;
+};
 
 // fixupx and the vxtwitter hosts take `/status/<id>/<language>`, X takes
 // `?lang=<language>`, and people type `?<language>`. A two-letter code is the
@@ -162,8 +182,8 @@ async function buildXCard({ match, raw }: CardInput, options: CardOptions): Prom
   const asked = askedLanguage(raw);
   const url = `https://api.fxtwitter.com/${handle}/status/${id}${asked ? `/${asked}` : ''}`;
   const first = await getJson<XResponse>(url, options);
-  if (first?.code !== 200 || !first.tweet) return null;
-  let tweet = first.tweet;
+  let tweet = (first?.code === 200 && first.tweet) || (await vxTweet(handle!, id!, options));
+  if (!tweet) return null;
 
   // The notice is not stable: one more ask usually returns the real text, so
   // a stale upstream costs a second request, not the translation.
@@ -275,6 +295,48 @@ async function buildXCard({ match, raw }: CardInput, options: CardOptions): Prom
     ...numberedEmbeds(embed.url, X_BLUE, images, (position, total) => `Twitter · ${position}/${total}`),
   ];
   return { embeds, ...playedCard };
+}
+
+/**
+ * The post as vxtwitter reads it, in fxtwitter's shape. fxtwitter answers 404
+ * for some accounts that X shows only to signed-in readers, and vxtwitter
+ * still reads them (pekott2 and Foggxy_Fox, 2026-12-11). vxtwitter has no
+ * views and no translation, so the card leaves those out.
+ */
+async function vxTweet(handle: string, id: string, options: CardOptions): Promise<XTweet | null> {
+  const vx = await getJson<VxTweet>(`https://api.vxtwitter.com/${handle}/status/${id}`, {
+    ...options,
+    headers: { ...options.headers, 'user-agent': BOT_UA },
+  });
+  if (!vx?.tweetID) return null;
+  note(`[card] x ${id}: fxtwitter has no post, built from vxtwitter`);
+  return fromVx(vx);
+}
+
+function fromVx(vx: VxTweet): XTweet {
+  return {
+    id: vx.tweetID,
+    text: vx.text,
+    lang: vx.lang,
+    author: {
+      name: vx.user_name,
+      screen_name: vx.user_screen_name,
+      url: vx.user_screen_name && `https://x.com/${vx.user_screen_name}`,
+      avatar_url: vx.user_profile_image_url,
+    },
+    // vxtwitter calls a photo `image`; fxtwitter calls it `photo`.
+    media: {
+      all: (vx.media_extended ?? []).map((item) => ({
+        ...item,
+        type: item.type === 'image' ? 'photo' : item.type,
+      })),
+    },
+    quote: vx.qrt ? fromVx(vx.qrt) : null,
+    created_timestamp: vx.date_epoch,
+    replies: vx.replies,
+    retweets: vx.retweets,
+    likes: vx.likes,
+  };
 }
 
 /** The MP4 renditions of the first video or GIF; Discord cannot play HLS. */

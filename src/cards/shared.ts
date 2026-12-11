@@ -136,6 +136,9 @@ function run(
 }
 
 const BROWSER_UA = 'Mozilla/5.0';
+// The bot's own name, for APIs whose Cloudflare challenges the browser agent
+// above (MangaDex, vxtwitter).
+export const BOT_UA = 'cleanlink (+https://github.com/ridho9/cleanlink)';
 export const TIMEOUT_MS = 6000;
 // A media file is read to the end before the reply goes out, and measured
 // 0.5-5 s for 0.5-6.6 MB from the CDNs the cards use. Ten seconds is that

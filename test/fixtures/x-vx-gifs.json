@@ -1,0 +1,86 @@
+{
+  "allSameType": true,
+  "article": null,
+  "combinedMediaUrl": null,
+  "communityNote": null,
+  "conversationID": "2131176473356648549",
+  "date": "Thu Dec 10 23:57:21 +0000 2026",
+  "date_epoch": 1796947041,
+  "hasMedia": true,
+  "hashtags": [],
+  "lang": "en",
+  "likes": 3091,
+  "mediaURLs": [
+    "https://video.twimg.com/tweet_video/HZN0TzAXUAAgNZl.mp4",
+    "https://video.twimg.com/tweet_video/HZN0XhaWoAAmOLr.mp4",
+    "https://video.twimg.com/tweet_video/HZN0bltWQAAijcs.mp4",
+    "https://video.twimg.com/tweet_video/HZN0kD1X0AAbzhZ.mp4"
+  ],
+  "media_extended": [
+    {
+      "altText": null,
+      "duration_millis": 0,
+      "id_str": "2131174932134449152",
+      "size": {
+        "height": 1480,
+        "width": 1420
+      },
+      "thumbnail_url": "https://pbs.twimg.com/tweet_video_thumb/HZN0TzAXUAAgNZl.jpg",
+      "type": "gif",
+      "url": "https://video.twimg.com/tweet_video/HZN0TzAXUAAgNZl.mp4"
+    },
+    {
+      "altText": null,
+      "duration_millis": 0,
+      "id_str": "2131174996131094528",
+      "size": {
+        "height": 1480,
+        "width": 1420
+      },
+      "thumbnail_url": "https://pbs.twimg.com/tweet_video_thumb/HZN0XhaWoAAmOLr.jpg",
+      "type": "gif",
+      "url": "https://video.twimg.com/tweet_video/HZN0XhaWoAAmOLr.mp4"
+    },
+    {
+      "altText": null,
+      "duration_millis": 0,
+      "id_str": "2131175066003980288",
+      "size": {
+        "height": 1480,
+        "width": 1420
+      },
+      "thumbnail_url": "https://pbs.twimg.com/tweet_video_thumb/HZN0bltWQAAijcs.jpg",
+      "type": "gif",
+      "url": "https://video.twimg.com/tweet_video/HZN0bltWQAAijcs.mp4"
+    },
+    {
+      "altText": null,
+      "duration_millis": 0,
+      "id_str": "2131175211529654272",
+      "size": {
+        "height": 1480,
+        "width": 1420
+      },
+      "thumbnail_url": "https://pbs.twimg.com/tweet_video_thumb/HZN0kD1X0AAbzhZ.jpg",
+      "type": "gif",
+      "url": "https://video.twimg.com/tweet_video/HZN0kD1X0AAbzhZ.mp4"
+    }
+  ],
+  "pollData": null,
+  "possibly_sensitive": false,
+  "qrt": null,
+  "qrtURL": null,
+  "replies": 4,
+  "replyingTo": null,
+  "replyingToID": null,
+  "retweet": null,
+  "retweetURL": null,
+  "retweets": 198,
+  "text": "Umapyoi horsegirls\n(full animations in the usual place)",
+  "translation": null,
+  "tweetID": "2131176473356648549",
+  "tweetURL": "https://twitter.com/pekott2/status/2131176473356648549",
+  "user_name": "pekott",
+  "user_profile_image_url": "https://pbs.twimg.com/profile_images/2125685725219688449/KNLWFIHC_normal.jpg",
+  "user_screen_name": "pekott2"
+}

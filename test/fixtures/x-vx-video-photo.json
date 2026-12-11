@@ -1,0 +1,72 @@
+{
+  "allSameType": false,
+  "article": null,
+  "combinedMediaUrl": null,
+  "communityNote": null,
+  "conversationID": "2131002669175337047",
+  "date": "Thu Dec 10 12:26:43 +0000 2026",
+  "date_epoch": 1796905603,
+  "hasMedia": true,
+  "hashtags": [],
+  "lang": "ja",
+  "likes": 4518,
+  "mediaURLs": [
+    "https://video.twimg.com/amplify_video/2131002637520936960/vid/avc1/720x1280/QulBfZGn1BsSUj0g.mp4",
+    "https://pbs.twimg.com/media/HZLXm8ebcAAIvvF.jpg",
+    "https://video.twimg.com/amplify_video/2131002637554483200/vid/avc1/720x1280/wLsCnRdH-CUg2nqJ.mp4"
+  ],
+  "media_extended": [
+    {
+      "altText": null,
+      "duration_millis": 21146,
+      "id_str": "2131002637520936960",
+      "size": {
+        "height": 1920,
+        "width": 1080
+      },
+      "thumbnail_url": "https://pbs.twimg.com/media/HZLXm8JaQAAPd-9.jpg",
+      "type": "video",
+      "url": "https://video.twimg.com/amplify_video/2131002637520936960/vid/avc1/720x1280/QulBfZGn1BsSUj0g.mp4"
+    },
+    {
+      "altText": null,
+      "id_str": "2131002637768421376",
+      "size": {
+        "height": 1790,
+        "width": 1080
+      },
+      "thumbnail_url": "https://pbs.twimg.com/media/HZLXm8ebcAAIvvF.jpg",
+      "type": "image",
+      "url": "https://pbs.twimg.com/media/HZLXm8ebcAAIvvF.jpg"
+    },
+    {
+      "altText": null,
+      "duration_millis": 11466,
+      "id_str": "2131002637554483200",
+      "size": {
+        "height": 1920,
+        "width": 1080
+      },
+      "thumbnail_url": "https://pbs.twimg.com/media/HZLXm8eaoAA0rsV.jpg",
+      "type": "video",
+      "url": "https://video.twimg.com/amplify_video/2131002637554483200/vid/avc1/720x1280/wLsCnRdH-CUg2nqJ.mp4"
+    }
+  ],
+  "pollData": null,
+  "possibly_sensitive": false,
+  "qrt": null,
+  "qrtURL": null,
+  "replies": 19,
+  "replyingTo": null,
+  "replyingToID": null,
+  "retweet": null,
+  "retweetURL": null,
+  "retweets": 336,
+  "text": "下からの煽り目線もいかがかな",
+  "translation": null,
+  "tweetID": "2131002669175337047",
+  "tweetURL": "https://twitter.com/Foggxy_Fox/status/2131002669175337047",
+  "user_name": "𝑭𝒐𝒈𝒈𝒙𝒚",
+  "user_profile_image_url": "https://pbs.twimg.com/profile_images/2038057245586661376/u3NXJeOb_normal.jpg",
+  "user_screen_name": "Foggxy_Fox"
+}

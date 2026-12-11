@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { buildCards } from '../../src/cards/index.ts';
-import { progressiveUrls } from '../../src/cards/shared.ts';
+import { BOT_UA, progressiveUrls } from '../../src/cards/shared.ts';
 import { sendReply } from '../../src/reply.ts';
 import type { ReplyTarget } from '../../src/reply.ts';
 import { fakeFetch, fixture, imageResponse, jsonResponse } from '../../test-support/harness.ts';
@@ -12,6 +12,9 @@ const X_OPENCODE = fixture('x-opencode-video.json');
 const X_TEXT = fixture('x-text.json');
 const X_TWO_PHOTOS = fixture('x-two-photos.json');
 const X_QUOTE_PHOTOS = fixture('x-quote-photos.json');
+// vxtwitter's answers for two posts fxtwitter answered 404 for (2026-12-11).
+const VX_GIFS = fixture('x-vx-gifs.json');
+const VX_VIDEO_PHOTO = fixture('x-vx-video-photo.json');
 
 const MP4_BYTES = Buffer.from([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
 const mp4Response = () =>
@@ -435,6 +438,68 @@ test('X card is skipped when the API fails', async () => {
   const { impl } = fakeFetch([['https://api.fxtwitter.com/', new Response('gone', { status: 404 })]]);
   const cards = await buildCards('https://x.com/jack/status/20', { fetchImpl: impl });
   assert.deepEqual(cards, []);
+});
+
+// fxtwitter answers 404 for some accounts X shows only to signed-in readers,
+// while vxtwitter still reads them (pekott2 and Foggxy_Fox, 2026-12-11).
+const FX_NOT_FOUND = () =>
+  new Response('{"code":404,"message":"NOT_FOUND","tweet":null}', {
+    status: 404,
+    headers: { 'content-type': 'application/json' },
+  });
+
+test('a post fxtwitter cannot find is built from vxtwitter', async () => {
+  const { impl, calls } = fakeFetch([
+    ['https://api.fxtwitter.com/', FX_NOT_FOUND],
+    ['https://api.vxtwitter.com/', VX_GIFS],
+    ['https://video.twimg.com/', mp4Response()],
+  ]);
+  const [card] = await buildCards('https://x.com/pekott2/status/2131176473356648549/video/2?s=19', {
+    fetchImpl: impl,
+  });
+
+  assert.ok(card, 'expected a card');
+  const vx = calls.find((call) => call.url === 'https://api.vxtwitter.com/pekott2/status/2131176473356648549');
+  // vxtwitter's Cloudflare challenges a browser agent with a 403 page.
+  assert.equal(vx?.headers['user-agent'], BOT_UA);
+  const [embed] = card.embeds;
+  assert.equal(embed!.url, 'https://x.com/pekott2/status/2131176473356648549');
+  assert.equal(embed!.author!.name, 'pekott (@pekott2)');
+  assert.equal(embed!.author!.url, 'https://x.com/pekott2');
+  assert.equal(embed!.author!.icon_url, VX_GIFS.user_profile_image_url);
+  assert.equal(
+    embed!.description,
+    'Umapyoi horsegirls\n(full animations in the usual place)\n\n💬 4 · 🔁 198 · ❤️ 3,091',
+  );
+  assert.equal(embed!.timestamp, new Date(VX_GIFS.date_epoch * 1000).toISOString());
+  // The first GIF plays as an attachment, so no poster frame repeats it.
+  assert.equal(card.files.length, 1);
+  assert.equal(card.files[0]!.name, 'video.mp4');
+  assert.equal(embed!.image, undefined);
+});
+
+test('a vxtwitter photo is shown beside its played video', async () => {
+  const { impl } = fakeFetch([
+    ['https://api.fxtwitter.com/', FX_NOT_FOUND],
+    ['https://api.vxtwitter.com/', VX_VIDEO_PHOTO],
+    ['https://video.twimg.com/', mp4Response()],
+  ]);
+  const [card] = await buildCards('https://x.com/Foggxy_Fox/status/2131002669175337047', { fetchImpl: impl });
+
+  assert.ok(card, 'expected a card');
+  // vxtwitter names a photo `image`; it must still count as a picture.
+  assert.equal(card.embeds[0]!.image!.url, 'https://pbs.twimg.com/media/HZLXm8ebcAAIvvF.jpg');
+  assert.equal(card.embeds.length, 1);
+});
+
+test('no card when neither fxtwitter nor vxtwitter has the post', async () => {
+  const { impl, calls } = fakeFetch([
+    ['https://api.fxtwitter.com/', FX_NOT_FOUND],
+    ['https://api.vxtwitter.com/', new Response('{"error":"Failed to scan your link!"}', { status: 500 })],
+  ]);
+  const cards = await buildCards('https://x.com/almondnuts117/status/1876916768419336556', { fetchImpl: impl });
+  assert.deepEqual(cards, []);
+  assert.equal(calls.filter((call) => call.url.startsWith('https://api.vxtwitter.com/')).length, 1);
 });
 
 test('a body with no content-length is counted while it streams, and refused past the limit', async () => {
