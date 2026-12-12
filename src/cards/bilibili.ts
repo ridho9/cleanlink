@@ -75,29 +75,41 @@ type DynamicItem = {
 
 async function buildBilibiliCard({ match, href }: CardInput, options: CardOptions): Promise<BuiltCard | null> {
   const [, kind, id, part] = match;
-  return kind === 'video' ? videoCard(id!, Number(part), href, options) : postCard(id!, href, options);
+  // From a datacenter address the APIs refuse a client with no device id:
+  // view answers -412 ("request was banned"), signed or not, and the dynamic
+  // API -352. With the buvid3 that finger/spi hands out, both answer
+  // (measured on the VPS 2026-12-12). Only API requests carry it, not the
+  // video download.
+  const spi = await getJson<{ data?: { b_3?: string } }>(`${API}/x/frontend/finger/spi`, options);
+  const buvid = spi?.data?.b_3;
+  if (!buvid) {
+    note('[card] bilibili spi named no device id');
+    return null;
+  }
+  const api = { ...options, headers: { ...options.headers, cookie: `buvid3=${buvid}` } };
+  return kind === 'video' ? videoCard(id!, Number(part), href, api, options) : postCard(id!, href, api, options);
 }
 
-async function videoCard(id: string, part: number, href: string, options: CardOptions): Promise<BuiltCard | null> {
+async function videoCard(id: string, part: number, href: string, api: CardOptions, options: CardOptions): Promise<BuiltCard | null> {
   // The nav request answers -101 ("not logged in") and names the keys anyway.
-  const nav = await getJson<ApiResponse<{ wbi_img?: { img_url?: string; sub_url?: string } }>>(`${API}/x/web-interface/nav`, options);
+  const nav = await getJson<ApiResponse<{ wbi_img?: { img_url?: string; sub_url?: string } }>>(`${API}/x/web-interface/nav`, api);
   const keys = nav?.data?.wbi_img;
   if (!keys?.img_url || !keys.sub_url) {
     note('[card] bilibili nav named no signing keys');
     return null;
   }
   const query: Record<string, string> = id.startsWith('av') ? { aid: id.slice(2) } : { bvid: id };
-  const view = await getJson<ApiResponse<VideoView>>(`${API}/x/web-interface/wbi/view?${signWbi(query, keys.img_url, keys.sub_url)}`, options);
+  const view = await getJson<ApiResponse<VideoView>>(`${API}/x/web-interface/wbi/view?${signWbi(query, keys.img_url, keys.sub_url)}`, api);
   const video = view?.data;
   if (view?.code !== 0 || !video?.bvid) {
-    note(`[card] bilibili view answered ${view?.code} ${view?.message ?? ''} for ${id}`);
+    note(`[card] bilibili view answered ${view ? `${view.code} ${view.message ?? ''}` : 'with an HTTP error'} for ${id}`);
     return null;
   }
 
   const pages = video.pages ?? [];
   const page = pages.find((item) => item.page === part) ?? pages[0];
   const cid = page?.cid ?? video.cid;
-  const urls = cid ? await Promise.all(QUALITIES.map((qn) => mp4Url(video.bvid!, cid, qn, options))) : [];
+  const urls = cid ? await Promise.all(QUALITIES.map((qn) => mp4Url(video.bvid!, cid, qn, api))) : [];
   // A video with no 720p answers both requests with the same 360p file.
   const played = await attachMedia([...new Set(urls.filter((url): url is string => Boolean(url)))], options);
 
@@ -154,18 +166,18 @@ async function mp4Url(bvid: string, cid: number, qn: number, options: CardOption
   return file;
 }
 
-async function postCard(id: string, href: string, options: CardOptions): Promise<BuiltCard | null> {
+async function postCard(id: string, href: string, api: CardOptions, options: CardOptions): Promise<BuiltCard | null> {
   // Without `itemOpusStyle`, a picture post comes back with no title or text.
-  const detail = await getJson<ApiResponse<{ item?: DynamicItem }>>(`${API}/x/polymer/web-dynamic/v1/detail?id=${id}&features=itemOpusStyle`, options);
+  const detail = await getJson<ApiResponse<{ item?: DynamicItem }>>(`${API}/x/polymer/web-dynamic/v1/detail?id=${id}&features=itemOpusStyle`, api);
   const item = detail?.data?.item;
   const modules = item?.modules;
   if (detail?.code !== 0 || !modules) {
-    note(`[card] bilibili dynamic answered ${detail?.code} ${detail?.message ?? ''} for ${id}`);
+    note(`[card] bilibili dynamic answered ${detail ? `${detail.code} ${detail.message ?? ''}` : 'with an HTTP error'} for ${id}`);
     return null;
   }
   // A video post is its video, so it gets the card the video link would.
   const bvid = modules.module_dynamic?.major?.archive?.bvid;
-  if (bvid) return videoCard(bvid, 1, `https://www.bilibili.com/video/${bvid}`, options);
+  if (bvid) return videoCard(bvid, 1, `https://www.bilibili.com/video/${bvid}`, api, options);
 
   const author = modules.module_author ?? {};
   const stat = modules.module_stat ?? {};
