@@ -1,0 +1,47 @@
+{
+  "code": 0,
+  "message": "OK",
+  "data": {
+    "bvid": "BV1fkaU6SEHc",
+    "aid": 117371490540204,
+    "cid": 42400680312,
+    "title": "英雄混剪",
+    "desc": "-",
+    "pic": "http://i1.hdslb.com/bfs/archive/80da3fb4007cb71d381dd44d9589dfcf4943942d.jpg",
+    "duration": 249,
+    "pubdate": 1790947002,
+    "dimension": {
+      "width": 1920,
+      "height": 864,
+      "rotate": 0
+    },
+    "owner": {
+      "mid": 3494362816187065,
+      "name": "亚波人杀手",
+      "face": "https://i1.hdslb.com/bfs/face/b4ffd05fae167ffde0fd4a62f6879d030cf54688.jpg"
+    },
+    "stat": {
+      "view": 30,
+      "danmaku": 0,
+      "reply": 0,
+      "favorite": 0,
+      "coin": 0,
+      "share": 0,
+      "like": 5
+    },
+    "pages": [
+      {
+        "cid": 42400680312,
+        "page": 1,
+        "part": "lv_0_20261002210609",
+        "duration": 249,
+        "dimension": {
+          "width": 1920,
+          "height": 864,
+          "rotate": 0
+        },
+        "first_frame": "http://i2.hdslb.com/bfs/storyff/_00003box41y0hil0m2hpji9l2xs2r5b_firsti.jpg"
+      }
+    ]
+  }
+}

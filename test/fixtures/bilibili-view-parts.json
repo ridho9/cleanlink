@@ -1,0 +1,83 @@
+{
+  "code": 0,
+  "message": "OK",
+  "data": {
+    "bvid": "BV11pCEzHEA2",
+    "aid": 117762567444648,
+    "cid": 44384323174,
+    "title": "《白银之城》角色PV - 灰姑娘：灰烬的童话",
+    "desc": "乘坐铁火铸造的马车而来，荒诞的舞会在此上演。于灰烬之下的答案，无人伸以援手，无人予以采信。\n所以，女孩讲述了一个童话故事：\n\n欢迎你来到人世——\n一旦踏足，再无归路。\n\n音乐改编已经过原发行商和版权所有者授权。\n演唱：Laco\n编曲：闫东炜\n原唱：Tears For Fears\n作曲： Roland Orzabal / Ian Stanley / Chris Hughes\n原发行商：BMG Rights Management (UK) Ltd.\n版权所有者：BMG Rights Management (Australia) Pty Ltd\n\n----------------------------------\n《白银之城》将于2026年12月14日全球同步开启公测，预下载现已开启！\n▍「疑案开幕」预抽卡活动开启中\n参与网页活动邀请好友预约，即可领取专属游戏道具、更有机会抽5080显卡~\n点击参与>>>https://www.bilibili.com/blackboard/era/ro7bzXmkZ2XJ8Ela.html\n▍预约里程碑奖励现已全部解锁\n公测正式开启后，侦探可通过游戏内邮件获得四星角色「考狄莱·坏学生」、【演绎弹】×20 等奖励。\n点击前往下载>>>https://www.biligame.com/detail/?id=114678",
+    "pic": "http://i1.hdslb.com/bfs/archive/e1c1c65bd38bab28cb7c22a71138d2d2c156445c.jpg",
+    "duration": 735,
+    "pubdate": 1797040800,
+    "dimension": {
+      "width": 3840,
+      "height": 1620,
+      "rotate": 0
+    },
+    "owner": {
+      "mid": 3546879304403742,
+      "name": "白银之城",
+      "face": "https://i0.hdslb.com/bfs/face/3363af2fc3f0dd891ea4674c0ae1b8bfd79f51d2.jpg"
+    },
+    "stat": {
+      "view": 2769995,
+      "danmaku": 751,
+      "reply": 5769,
+      "favorite": 9035,
+      "coin": 5257,
+      "share": 4553,
+      "like": 45611
+    },
+    "pages": [
+      {
+        "cid": 44384323174,
+        "page": 1,
+        "part": "【中】《白银之城》角色PV - 灰姑娘：灰烬的童话",
+        "duration": 186,
+        "dimension": {
+          "width": 3840,
+          "height": 1620,
+          "rotate": 0
+        },
+        "first_frame": "http://i2.hdslb.com/bfs/storyff/_00003fmmjjkh03bvw2p0hcnmr17pj2b_firsti.jpg"
+      },
+      {
+        "cid": 44384324609,
+        "page": 2,
+        "part": "【日】《白银之城》角色PV - 灰姑娘：灰烬的童话",
+        "duration": 183,
+        "dimension": {
+          "width": 3840,
+          "height": 1620,
+          "rotate": 0
+        },
+        "first_frame": "http://i2.hdslb.com/bfs/storyff/_000038rqy0i3gbgka2cnserliv889wb_firsti.jpg"
+      },
+      {
+        "cid": 44384387378,
+        "page": 3,
+        "part": "【英】《白银之城》角色PV - 灰姑娘：灰烬的童话",
+        "duration": 183,
+        "dimension": {
+          "width": 3840,
+          "height": 1620,
+          "rotate": 0
+        },
+        "first_frame": "http://i1.hdslb.com/bfs/storyff/_000007oqla6w82meg2bjjeqbti0jj7b_firsti.jpg"
+      },
+      {
+        "cid": 44384388428,
+        "page": 4,
+        "part": "【韩】《白银之城》角色PV - 灰姑娘：灰烬的童话",
+        "duration": 183,
+        "dimension": {
+          "width": 3840,
+          "height": 1620,
+          "rotate": 0
+        },
+        "first_frame": "http://i1.hdslb.com/bfs/storyff/_00001cqxwrtc35sr429y3evzx5f33ab_firsti.jpg"
+      }
+    ]
+  }
+}

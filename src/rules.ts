@@ -12,6 +12,8 @@
 // dropAllOn: paths where the whole query is decoration.
 // pathRewrite: a path form that means the same page but is not the canonical
 //            one. The first group replaces the path.
+// defaults:  parameters set to the value the site assumes without them, e.g.
+//            Bilibili's `p=1` (the first part of a video). Dropped.
 // ua:        optional override of the request user agent. The engine default
 //            is the bare "Mozilla/5.0", which is what these sites hand a
 //            redirect to.
@@ -33,6 +35,7 @@ export interface Rule {
   // rewrite:   a path form that means the same page but is not the canonical
   //            one. The first group replaces the path.
   pathRewrite?: RegExp;
+  defaults?: Record<string, string>;
   ua?: string;
   failure?: RegExp[];
 }
@@ -117,5 +120,35 @@ export const RULES: Rule[] = [
     drop: [/^rdid$/i, /^refid$/i, /^sfnsn$/i, /^__tn__$/i, /^share_url$/i],
     // An invalid fb.watch code lands on the watch page with no video id.
     failure: [/^https:\/\/(?:www\.)?facebook\.com\/watch\/?\??$/],
+  },
+  {
+    id: 'bilibili',
+    hosts: ['bilibili.com', 'b23.tv', 'bili2233.cn'],
+    // The app's share sheet gives b23.tv, and bili2233.cn is the same
+    // shortener: both name one code, and a bad code answers 200 with no
+    // redirect (measured 2026-12-12).
+    shorten: ['b23.tv', 'bili2233.cn'],
+    // A video link carries the part (`p`) and the start time (`t`); the rest
+    // is the share sheet's `share_*`, `unique_k`, `up_id`, `mid` (the sharer),
+    // and the site's `spm_id_from` / `vd_source` click tracking.
+    keepOnly: { path: /^\/(?:[a-z]{2}\/)?video\//i, keep: [/^p$/, /^t$/] },
+    defaults: { p: '1' },
+    // Posts (/opus/<id>, t.bilibili.com/<id>), live rooms, spaces and
+    // bangumi episodes are named by the path alone.
+    dropAllOn: /^\/(?:[a-z]{2}\/)?(?:opus|dynamic)\/\d+|^\/\d+\/?$|^\/bangumi\/play\//i,
+    // b23.tv lands on `/id/video/<id>`, a locale prefix; `/video/<id>`
+    // serves the same page.
+    pathRewrite: /^\/[a-z]{2}(\/video\/.+)$/i,
+    drop: [/^spm_id_from$/i, /^vd_source$/i, /^from_spmid$/i, /^spmid$/i, /^share_/i, /^unique_k$/i, /^up_id$/i, /^buvid$/i, /^plat_id$/i],
+  },
+  {
+    // An embed fixer: it answers Discord's crawler with a player and sends
+    // everyone else to the Bilibili link the path names (307), b23.tv for a
+    // /b23/<code> path. Its front page redirects to GitHub, so only these
+    // paths are resolved.
+    id: 'fxbilibili',
+    hosts: ['fxbilibili.seria.moe'],
+    share: /^\/(?:b23\/[A-Za-z0-9]+|(?:video\/)?BV[0-9A-Za-z]{10}|opus\/\d+|t\/\d+)\/?$/,
+    drop: [],
   },
 ];

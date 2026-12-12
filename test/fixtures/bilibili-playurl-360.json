@@ -1,0 +1,16 @@
+{
+  "code": 0,
+  "message": "OK",
+  "data": {
+    "quality": 16,
+    "format": "mp4",
+    "durl": [
+      {
+        "order": 1,
+        "length": 156990,
+        "size": 8666673,
+        "url": "https://upos-hz-mirrorakam.akamaized.net/upgcxcode/13/21/44181622113/44181622113-1-16.mp4?e=ig8euxZM2rNcNbRVhwdVhwdlhWdVhwdVhoNvNC8BqJIzNbfq9rVEuxTEnE8L5F6VnEsSTx0vkX8fqJeYTj_lta53NCM=&uipk=5&platform=html5&oi=1740516883&mid=0&trid=876964f89d88479f9dd9f9694524076h&deadline=1797086659&nbs=1&gen=playurlv3&os=akam&og=cos&upsig=39091f3d8e5f0706b5eec91f5fbdcb3e&uparams=e,uipk,platform,oi,mid,trid,deadline,nbs,gen,os,og&hdnts=exp=1797086659~hmac=b7ac612953e478cecf41d8494f0595ad87dff5583b056c5d16da254236ca6453&bvc=vod&nettype=0&bw=444444&lrs=0&V=v3.1.5.3&f=h_0_0&agrr=0&buvid=&build=0&dl=0&orderid=0,1"
+      }
+    ]
+  }
+}

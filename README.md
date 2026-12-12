@@ -82,6 +82,7 @@ Note that server mode means the bot reads message content in every channel it ca
 | Pixiv | nothing to strip | **yes** — the artwork pages, re-uploaded |
 | nhentai | nothing to strip; `nh/<id>` shorthand works as input, in any case | **yes** — title, author, and the cover attached behind Discord's spoiler flag |
 | MangaDex | nothing to strip | **yes** — cover, title, author, synopsis, genres and themes, status, content rating, rating and follows; an erotica or pornographic cover goes behind the spoiler flag |
+| Bilibili | `b23.tv` and `bili2233.cn` short links, and `fxbilibili.seria.moe` links, resolve to the Bilibili page. A video link keeps only its part (`p`, dropped when it is `1`) and start time (`t`), and loses the locale segment of `/id/video/…`; a post, live room, space or bangumi link loses its whole query | **yes** — a video's uploader, title, part, stats, length and the video itself; a post's author, title, text, pictures, stats and the post it reposts |
 | Misskey | nothing to strip | no, Discord's own preview is complete |
 
 Common trackers (`utm_*`, `fbclid`, `gclid`, `twclid`, `yclid`, `mibextid`, `_ga`, `_gl`) are stripped everywhere.
@@ -92,7 +93,7 @@ Spotify and Google were removed on purpose: only fake share codes had ever been 
 
 ## Preview cards
 
-Nine sites get a card the bot builds itself, because Discord's own preview fails on each of them. Every card comes from the site's own data — no third-party renderer is used anywhere.
+Ten sites get a card the bot builds itself, because Discord's own preview fails on each of them. Every card comes from the site's own data — no third-party renderer is used anywhere.
 
 | Site | Source | What the card shows |
 |---|---|---|
@@ -105,6 +106,7 @@ Nine sites get a card the bot builds itself, because Discord's own preview fails
 | **TikTok** | `tikwm.com/api` first, then optional `yt-dlp` if tikwm makes no card | Tikwm supplies the caption, author, avatar, counts and video. The fallback attaches an MP4 up to 9.5 MB or shows the author, title and cover. Each card has 18 s total, with up to 12 s for the tikwm API. If neither source makes a card, the cleaned link still goes out. |
 | **nhentai** | `api/v2/galleries/<id>` | title, author, and the cover attached as `SPOILER_cover.webp`. The gallery page is a Cloudflare challenge, but the API is not. `NH/693549` and `nh/693549` both work as shorthand |
 | **MangaDex** | `api.mangadex.org/manga/<id>` + `statistics/manga/<id>` | title, author (and artist when different), the English synopsis up to the first `---` rule (what follows it is links, not story; kept as MangaDex's own Markdown, cut at a space before 350 characters), one line of genres and themes (`Romance · Comedy · School Life`, at most 8; format and content tags such as `Oneshot` or `Gore` are left out), `Ongoing · Safe`, `⭐ 9.46 · 🔖 133,886` (rating and follows), and the 512 px cover. An `erotica` or `pornographic` cover is attached as `SPOILER_cover.jpg` instead. The title page is a proof-of-work challenge, and the API sends a browser user agent to the same challenge, so the bot names itself (`cleanlink (+…)`) there. Chapter links get no card |
+| **Bilibili** | `api.bilibili.com`: `x/web-interface/wbi/view` for a video (WBI-signed, with the keys `x/web-interface/nav` names; unsigned it answers `412`), `x/player/playurl` for its MP4, `x/polymer/web-dynamic/v1/detail` for a post. All answer an anonymous client | A video: uploader and avatar, title, `P2/4 · <part title>` for a multi-part video (the part the link's `p` names), the description up to 500 characters, `▶ views · 👍 likes · 🪙 coins · ⭐ favourites · 💬 comments`, and the length in the footer. The 720p MP4 is attached when it fits 9.5 MB, else the 360p one (8.7 MB for a 2:37 video); a file up to 15 MB that does not fit is a follow-up link, because the `platform=html5` file plays without a Bilibili `Referer`. With no video, the cover stands, or a part's first frame. A post: author, title, text, `👍 · 💬 · 🔁`, every picture as a 1080 px WebP (an original can be a 7.7 MB PNG), and a repost quotes the reposted post and shows its pictures. A video post gets its video's card. Bangumi episodes get no card |
 
 Why the other two get no card: **Misskey** already answers Discord's crawler with complete OpenGraph tags, and its URL was confirmed to unfurl; **YouTube** has a native player.
 
@@ -137,9 +139,10 @@ Query-parameter stripping is deterministic and covered by tests for every site. 
 | YouTube | live | n/a | n/a |
 | nhentai | n/a | n/a | **real code** — `api/v2/galleries/<id>` and a `t.nhentai.net` cover that Discord can fetch; card built and inspected, gated on NSFW |
 | MangaDex | n/a | n/a | **real code** — a safe and a pornographic title built from the live API: the safe cover as the embed image (`uploads.mangadex.org` answers `Discordbot` with `200 image/jpeg`), the other as a 131 KB `SPOILER_cover.jpg` |
+| Bilibili | live | **real code** — `b23.tv` → `/id/video/<id>`, `bili2233.cn` → `m.bilibili.com/opus/<id>`, `fxbilibili.seria.moe/b23/<code>` → `b23.tv/<code>` (`307`); `t.bilibili.com` answers a non-browser client `412`, with or without the share tokens | **real code** — a video, a multi-part video, a picture post, a repost and a video post built from the live API; not yet read back from Discord |
 | Pixiv | n/a | n/a | **real code** — 2 pages fetched with a pixiv `Referer`, uploaded, embed rendered |
 
-Four of the six tracker sites have resolved a real share link, and every cleaned URL was re-fetched to confirm it still serves the post. Every card has been built against the live site and read back from Discord, attachment and embed intact. If a site silently does nothing, this table is the first place to look.
+Five of the seven tracker sites have resolved a real share link, and every cleaned URL was re-fetched to confirm it still serves the post. Every card but Bilibili's has been built against the live site and read back from Discord, attachment and embed intact. If a site silently does nothing, this table is the first place to look.
 
 ## Logs and the daily review
 
@@ -183,6 +186,7 @@ Everything site-specific is data in [src/rules.ts](src/rules.ts):
   shorten: ['ex.co'],                // optional: hosts that only ever redirect
   drop: [/^trk$/i],                  // query params to remove
   keepOnly: { path: /^\/watch$/, keep: [/^v$/i] },  // optional: keep only these params
+  defaults: { p: '1' },              // optional: a param set to the value the site assumes anyway
   ua: 'Mozilla/5.0',                 // optional: user agent override
   failure: [/example\.com\/error/],  // optional: resolved URLs meaning "bad code"
 }

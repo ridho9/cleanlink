@@ -1,4 +1,5 @@
 import { findUrls, hostMatches, isSpoiled } from '../clean.ts';
+import { buildBilibiliCard } from './bilibili.ts';
 import { buildFacebookCard } from './facebook.ts';
 import { buildInstagramCard } from './instagram.ts';
 import { buildMangadexCard } from './mangadex.ts';
@@ -45,7 +46,7 @@ export type Card = BuiltCard & {
 };
 
 /** The sites that own a card; the `card` field of the log names one of them. */
-export type SiteId = 'x' | 'pixiv' | 'instagram' | 'threads' | 'facebook' | 'nhentai' | 'tiktok' | 'mangadex' | 'reddit';
+export type SiteId = 'x' | 'pixiv' | 'instagram' | 'threads' | 'facebook' | 'nhentai' | 'tiktok' | 'mangadex' | 'reddit' | 'bilibili';
 
 /** What a card shows besides text, as the `media` field of the log names it. */
 export type MediaKind = 'video' | 'follow_up' | 'unfurl' | `images:${number}` | 'text';
@@ -153,6 +154,26 @@ const CARD_SITES: CardSite[] = [
     // /title/<uuid> and /title/<uuid>/<slug>. Chapter links are not covered.
     match: (url) => /^\/title\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i.exec(url.pathname),
     build: buildMangadexCard,
+  },
+  {
+    id: 'bilibili',
+    hosts: ['bilibili.com'],
+    // A video (/video/BV… or /video/av…, with an optional locale segment) or
+    // a post: /opus/<id>, /dynamic/<id> (the mobile form) or
+    // t.bilibili.com/<id>. b23.tv and fxbilibili links resolve into one of
+    // these first. Bangumi episodes get no card.
+    match: (url) => {
+      const video = /^\/(?:[a-z]{2}\/)?video\/(BV[0-9A-Za-z]{10}|av\d{1,20})(?:\/|$)/.exec(url.pathname);
+      // The part is in the key: two parts of one upload are two videos, and
+      // the bare link plays the part `?p=1` names. The first `p` wins, as on
+      // the site.
+      if (video) return [video[0], 'video', video[1]!, String(Number(url.searchParams.get('p')) || 1)];
+      const post =
+        /^\/(?:[a-z]{2}\/)?(?:opus|dynamic)\/(\d{6,25})(?:\/|$)/.exec(url.pathname) ??
+        (url.hostname === 't.bilibili.com' ? /^\/(\d{6,25})(?:\/|$)/.exec(url.pathname) : null);
+      return post ? [post[0], 'post', post[1]!] : null;
+    },
+    build: buildBilibiliCard,
   },
 ];
 
