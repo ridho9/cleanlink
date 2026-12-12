@@ -5,6 +5,7 @@ import { buildCards } from '../../src/cards/index.ts';
 import { fakeFetch, fixture } from '../../test-support/harness.ts';
 
 const NAV = fixture('bilibili-nav.json');
+const SPI = fixture('bilibili-spi.json');
 const VIEW = fixture('bilibili-view.json');
 const VIEW_PARTS = fixture('bilibili-view-parts.json');
 const VIEW_FROM_DYNAMIC = fixture('bilibili-view-from-dynamic.json');
@@ -16,6 +17,7 @@ const VIDEO_POST = fixture('bilibili-dynamic-video.json');
 
 const MP4_BYTES = Buffer.from([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
 const NAV_API = 'https://api.bilibili.com/x/web-interface/nav';
+const SPI_API = 'https://api.bilibili.com/x/frontend/finger/spi';
 const VIEW_API = 'https://api.bilibili.com/x/web-interface/wbi/view?';
 const PLAY_API = 'https://api.bilibili.com/x/player/playurl?';
 const DYNAMIC_API = 'https://api.bilibili.com/x/polymer/web-dynamic/v1/detail?';
@@ -31,6 +33,7 @@ const mp4 = (size: number) => () =>
 function videoRoutes(view: unknown = VIEW): [string, unknown][] {
   return [
     [NAV_API, NAV],
+    [SPI_API, SPI],
     [VIEW_API, view],
     [`${PLAY_API}bvid=BV1UCkbz9ECD&cid=44181622113&qn=64&`, PLAY_720],
     [`${PLAY_API}bvid=BV1UCkbz9ECD&cid=44181622113&qn=16&`, PLAY_360],
@@ -50,6 +53,10 @@ test('Bilibili video card: uploader, title, stats, length, and the video that fi
   // Signed with the keys in the nav fixture, which are the ones in the
   // published WBI example; the signature was checked against that example.
   assert.ok(calls.some(({ url }) => url === `${VIEW_API}bvid=BV1UCkbz9ECD&wts=1702204169&w_rid=8d4293066b0384e7cf570718fe5f6b0c`));
+  // From a datacenter address the view API bans a client with no device id
+  // (-412), signed or not; the buvid3 that finger/spi hands out lifts it.
+  const view = calls.find(({ url }) => url.startsWith(VIEW_API))!;
+  assert.equal(view.headers.cookie, `buvid3=${SPI.data.b_3}`);
   const embed = card.embeds[0]!;
   assert.equal(embed.url, VIDEO);
   assert.equal(embed.color, 0xfb7299);
@@ -85,6 +92,7 @@ test('Bilibili video card keeps the cover when no rendition can be had', async (
 test('Bilibili video card plays the part the link names', async () => {
   const { impl, calls } = fakeFetch([
     [NAV_API, NAV],
+    [SPI_API, SPI],
     [VIEW_API, VIEW_PARTS],
     [PLAY_API, { code: -404, message: '啥都木有' }],
   ]);
@@ -103,6 +111,7 @@ test('Bilibili video card plays the part the link names', async () => {
 test('Bilibili makes one card per part, and one for two links to the same part', async () => {
   const { impl } = fakeFetch([
     [NAV_API, NAV],
+    [SPI_API, SPI],
     [VIEW_API, VIEW_PARTS],
     [PLAY_API, { code: -404, message: '啥都木有' }],
   ]);
@@ -131,16 +140,19 @@ test('Bilibili av links are read by aid', async (t) => {
 
 test('Bilibili makes no card for a video the API does not know', async () => {
   // What the view API answers for a made-up id.
-  const { impl } = fakeFetch([[NAV_API, NAV], [VIEW_API, { code: -400, message: '请求错误', ttl: 1 }]]);
+  const { impl } = fakeFetch([[NAV_API, NAV], [SPI_API, SPI], [VIEW_API, { code: -400, message: '请求错误', ttl: 1 }]]);
   assert.deepEqual(await buildCards('https://www.bilibili.com/video/BV1xx411c7mX', { fetchImpl: impl }), []);
 });
 
 test('Bilibili opus card: author, title, text, stats and the picture', async () => {
-  const { impl, calls } = fakeFetch([[DYNAMIC_API, OPUS]]);
+  const { impl, calls } = fakeFetch([[SPI_API, SPI], [DYNAMIC_API, OPUS]]);
   const [card] = await buildCards('https://www.bilibili.com/opus/1275234203928100883', { fetchImpl: impl });
 
   assert.ok(card);
-  assert.equal(calls[0]!.url, `${DYNAMIC_API}id=1275234203928100883&features=itemOpusStyle`);
+  // The dynamic API answers -352 to a datacenter client with no device id.
+  const detail = calls.find(({ url }) => url.startsWith(DYNAMIC_API))!;
+  assert.equal(detail.url, `${DYNAMIC_API}id=1275234203928100883&features=itemOpusStyle`);
+  assert.equal(detail.headers.cookie, `buvid3=${SPI.data.b_3}`);
   const embed = card.embeds[0]!;
   assert.equal(card.embeds.length, 1);
   assert.deepEqual(embed.author, {
@@ -159,7 +171,7 @@ test('Bilibili opus card: author, title, text, stats and the picture', async () 
 });
 
 test('Bilibili repost card quotes the post it reposts, with its picture', async () => {
-  const { impl } = fakeFetch([[DYNAMIC_API, FORWARD]]);
+  const { impl } = fakeFetch([[SPI_API, SPI], [DYNAMIC_API, FORWARD]]);
   const [card] = await buildCards('https://t.bilibili.com/1161832131529277458', { fetchImpl: impl });
 
   assert.ok(card);
@@ -179,6 +191,7 @@ test('Bilibili video post gets the card of its video', async () => {
   const { impl, calls } = fakeFetch([
     [DYNAMIC_API, VIDEO_POST],
     [NAV_API, NAV],
+    [SPI_API, SPI],
     [VIEW_API, VIEW_FROM_DYNAMIC],
     [PLAY_API, { code: -404, message: '啥都木有' }],
   ]);
@@ -191,6 +204,6 @@ test('Bilibili video post gets the card of its video', async () => {
 });
 
 test('Bilibili makes no card for a post the API does not know', async () => {
-  const { impl } = fakeFetch([[DYNAMIC_API, { code: 4101105, message: '请求数据发生错误，请刷新或稍后重试', ttl: 1 }]]);
+  const { impl } = fakeFetch([[SPI_API, SPI], [DYNAMIC_API, { code: 4101105, message: '请求数据发生错误，请刷新或稍后重试', ttl: 1 }]]);
   assert.deepEqual(await buildCards('https://t.bilibili.com/1275234203928100884', { fetchImpl: impl }), []);
 });
