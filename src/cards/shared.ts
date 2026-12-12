@@ -175,6 +175,7 @@ export const NHENTAI_RED = 0xed2553;
 export const INSTAGRAM_PINK = 0xe1306c;
 export const MANGADEX_ORANGE = 0xff6740;
 export const REDDIT_ORANGE = 0xff4500;
+export const BILIBILI_PINK = 0xfb7299;
 
 // ---------------------------------------------------------------- utilities
 

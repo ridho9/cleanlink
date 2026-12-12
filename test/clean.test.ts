@@ -428,3 +428,79 @@ test('drops unknown tokens on permalinks but leaves other URL shapes alone', asy
     null,
   );
 });
+
+// The b23.tv target below is the real one (2026-12-12), share tokens included.
+const B23_TARGET =
+  'https://www.bilibili.com/id/video/BV1UCkbz9ECD?buvid=XU1B9FA1B630C069EB64181845A905F88CD2C&from_spmid=tm.recommend.0.0&is_story_h5=false&mid=p8THSMeY0GgrIAAgBIdhZX8FTQ%2FSZMtL1rElX6M3iMo%3D&p=1&plat_id=116&share_from=ugc&share_medium=android_i&share_plat=android&share_session_id=cd2dc6a6-e3f6-43d9-952c-f6414bf2e92f&share_source=COPY&share_tag=s_i&spmid=united.player-video-detail.0.0&timestamp=1797078622&unique_k=XFJJPJ0&up_id=3493272471210100';
+
+test('real link: b23.tv resolves to the video and drops every share token', async () => {
+  const fetchImpl = stubFetch({ 'https://b23.tv/XFJJPJ0': B23_TARGET });
+
+  // `/id/` is a locale prefix that `/video/<id>` serves without, and `p=1`
+  // names the first part, which the bare link plays anyway.
+  assert.equal(await cleanUrl('https://b23.tv/XFJJPJ0', { fetchImpl }), 'https://www.bilibili.com/video/BV1UCkbz9ECD');
+});
+
+test('real link: an fxbilibili link resolves through b23.tv to the video', async () => {
+  const fetchImpl = stubFetch({
+    // fxbilibili sends everyone but Discord's crawler to the source.
+    'https://fxbilibili.seria.moe/b23/XFJJPJ0': 'https://b23.tv/XFJJPJ0',
+    'https://b23.tv/XFJJPJ0': B23_TARGET,
+  });
+
+  assert.equal(
+    await cleanUrl('https://fxbilibili.seria.moe/b23/XFJJPJ0', { fetchImpl }),
+    'https://www.bilibili.com/video/BV1UCkbz9ECD',
+  );
+});
+
+test('fxbilibili video and post links resolve to their Bilibili pages', async () => {
+  const fetchImpl = stubFetch({
+    'https://fxbilibili.seria.moe/BV1UCkbz9ECD': 'https://www.bilibili.com/video/BV1UCkbz9ECD',
+    'https://fxbilibili.seria.moe/video/BV1UCkbz9ECD': 'https://www.bilibili.com/video/BV1UCkbz9ECD',
+    'https://fxbilibili.seria.moe/opus/1275234203928100883': 'https://www.bilibili.com/opus/1275234203928100883',
+    'https://fxbilibili.seria.moe/t/1161832131529277458': 'https://t.bilibili.com/1161832131529277458',
+  });
+
+  for (const [link, target] of [
+    ['https://fxbilibili.seria.moe/BV1UCkbz9ECD', 'https://www.bilibili.com/video/BV1UCkbz9ECD'],
+    ['https://fxbilibili.seria.moe/video/BV1UCkbz9ECD', 'https://www.bilibili.com/video/BV1UCkbz9ECD'],
+    ['https://fxbilibili.seria.moe/opus/1275234203928100883', 'https://www.bilibili.com/opus/1275234203928100883'],
+    ['https://fxbilibili.seria.moe/t/1161832131529277458', 'https://t.bilibili.com/1161832131529277458'],
+  ]) {
+    assert.equal(await cleanUrl(link!, { fetchImpl }), target);
+  }
+  // Its front page redirects to GitHub, so it is not a link to resolve.
+  assert.equal(await cleanUrl('https://fxbilibili.seria.moe/', { fetchImpl }), null);
+  assert.equal(fetchImpl.calls.length, 4);
+});
+
+test('real link: bili2233.cn resolves to the post and drops the share tokens', async () => {
+  const fetchImpl = stubFetch({
+    'https://bili2233.cn/7x1Q3od':
+      'https://m.bilibili.com/opus/1275234203928100883?from_spmid=dt.dt.ywh.0&plat_id=186&share_from=dynamic&share_medium=iphone&share_plat=ios&share_session_id=3821ec18-2d44-4b2c-b328-a0f105bdbef6&share_source=COPY&share_tag=s_i&spmid=dt.opus-detail.0.0&timestamp=1795768227&unique_k=7x1Q3od',
+  });
+
+  assert.equal(await cleanUrl('https://bili2233.cn/7x1Q3od', { fetchImpl }), 'https://m.bilibili.com/opus/1275234203928100883');
+});
+
+test('a Bilibili video link keeps its part and start time, nothing else', async () => {
+  const fetchImpl = stubFetch();
+
+  assert.equal(
+    await cleanUrl('https://www.bilibili.com/video/BV11pCEzHEA2/?spm_id_from=333.1007.tianma.1-1-1.click&vd_source=0123456789abcdef&p=2&t=30', { fetchImpl }),
+    'https://www.bilibili.com/video/BV11pCEzHEA2/?p=2&t=30',
+  );
+  assert.equal(
+    await cleanUrl('https://t.bilibili.com/1161832131529277458?share_source=pc_native&spm_id_from=333.999.0.0', { fetchImpl }),
+    'https://t.bilibili.com/1161832131529277458',
+  );
+  // A search keeps its query.
+  assert.equal(await cleanUrl('https://search.bilibili.com/all?keyword=%E5%85%89%E9%81%87', { fetchImpl }), null);
+  // The first `p` is the part played: `?p=1&p=2` plays part 1, so dropping
+  // `p=1` would change the video.
+  assert.equal(
+    await cleanUrl('https://www.bilibili.com/video/BV11pCEzHEA2?p=1&p=2&vd_source=0123456789abcdef', { fetchImpl }),
+    'https://www.bilibili.com/video/BV11pCEzHEA2?p=1&p=2',
+  );
+});

@@ -1,0 +1,47 @@
+{
+  "code": 0,
+  "message": "OK",
+  "data": {
+    "bvid": "BV1UCkbz9ECD",
+    "aid": 117731294710282,
+    "cid": 44181622113,
+    "title": "泰国驻厦门接待人员行泰氏大礼接过思蕊梵公主向他们赠送礼物，感谢他们对公主厦门行体贴地接待。",
+    "desc": "-",
+    "pic": "http://i2.hdslb.com/bfs/archive/d491b142e3dc394f26a941c8364c4f7e31fe5633.jpg",
+    "duration": 157,
+    "pubdate": 1796437366,
+    "dimension": {
+      "width": 1280,
+      "height": 720,
+      "rotate": 0
+    },
+    "owner": {
+      "mid": 3493272471210100,
+      "name": "薇薇离开故乡",
+      "face": "https://i1.hdslb.com/bfs/face/8fb6427b4e7154fc192faa470a3ed8904c55658b.jpg"
+    },
+    "stat": {
+      "view": 273020,
+      "danmaku": 202,
+      "reply": 940,
+      "favorite": 758,
+      "coin": 29,
+      "share": 294,
+      "like": 1511
+    },
+    "pages": [
+      {
+        "cid": 44181622113,
+        "page": 1,
+        "part": "lv_0_20261205094256",
+        "duration": 157,
+        "dimension": {
+          "width": 1280,
+          "height": 720,
+          "rotate": 0
+        },
+        "first_frame": "http://i1.hdslb.com/bfs/storyff/_00001ufj2keg43png26a0asnxfmt0ab_firsti.jpg"
+      }
+    ]
+  }
+}

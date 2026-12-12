@@ -1,0 +1,142 @@
+{
+  "code": 0,
+  "message": "0",
+  "data": {
+    "item": {
+      "id_str": "1161832131529277458",
+      "type": "DYNAMIC_TYPE_FORWARD",
+      "modules": {
+        "module_author": {
+          "name": "洛天依",
+          "mid": 36081646,
+          "face": "https://i1.hdslb.com/bfs/garb/d9bfee24c093e6a2f4d14cd84b1746c538c7c6ce.png",
+          "pub_ts": "1769348523"
+        },
+        "module_dynamic": {
+          "desc": {
+            "text": "恭喜@元琅先生@乔烟烟@哥哥下蛋你别吃-中奖，已私信通知，详情请点击抽奖查看。",
+            "rich_text_nodes": [
+              {
+                "type": "RICH_TEXT_NODE_TYPE_TEXT",
+                "text": "恭喜",
+                "jump_url": ""
+              },
+              {
+                "type": "RICH_TEXT_NODE_TYPE_AT",
+                "text": "@元琅先生",
+                "jump_url": ""
+              },
+              {
+                "type": "RICH_TEXT_NODE_TYPE_AT",
+                "text": "@乔烟烟",
+                "jump_url": ""
+              },
+              {
+                "type": "RICH_TEXT_NODE_TYPE_AT",
+                "text": "@哥哥下蛋你别吃-",
+                "jump_url": ""
+              },
+              {
+                "type": "RICH_TEXT_NODE_TYPE_TEXT",
+                "text": "中奖，已私信通知，详情请点击抽奖查看。",
+                "jump_url": ""
+              }
+            ]
+          },
+          "major": null
+        },
+        "module_stat": {
+          "comment": {
+            "count": 82
+          },
+          "forward": {
+            "count": 46
+          },
+          "like": {
+            "count": 4594
+          }
+        }
+      },
+      "orig": {
+        "id_str": "1159235162379124737",
+        "type": "DYNAMIC_TYPE_DRAW",
+        "modules": {
+          "module_author": {
+            "name": "洛天依",
+            "mid": 36081646,
+            "face": "https://i1.hdslb.com/bfs/garb/d9bfee24c093e6a2f4d14cd84b1746c538c7c6ce.png",
+            "pub_ts": "1768743869"
+          },
+          "module_dynamic": {
+            "desc": null,
+            "major": {
+              "type": "MAJOR_TYPE_OPUS",
+              "opus": {
+                "title": "",
+                "summary": {
+                  "text": "​互动抽奖小西柚还在努力！恭喜《戏游九州》获得bilibili年度原创音乐奖~[洛天依·戏游九州动态_撒花]\n转发关注天依，揪3位小伙伴送出【洛天依随机周边】1份！[洛天依·戏游九州动态_惬意]\n\n传承戏曲风华，唱响华风夏韵\n每一个属于《戏游九州》的播放、奖项、荣誉......\n都代表着天依和大家一起努力，成功将这份美好传递到了更远的地方！\n感谢歌曲创作团队的所有老师们，感谢陪伴支持着天依的大家\n陪天依一起，去传承与发现更多美好，谱写更多属于我们的璀璨乐章吧~[洛天依·戏游九州动态_开唱]",
+                  "has_more": false,
+                  "rich_text_nodes": [
+                    {
+                      "type": "RICH_TEXT_NODE_TYPE_LOTTERY",
+                      "text": "​互动抽奖",
+                      "jump_url": ""
+                    },
+                    {
+                      "type": "RICH_TEXT_NODE_TYPE_TEXT",
+                      "text": "小西柚还在努力！恭喜《戏游九州》获得bilibili年度原创音乐奖~",
+                      "jump_url": ""
+                    },
+                    {
+                      "type": "RICH_TEXT_NODE_TYPE_EMOJI",
+                      "text": "[洛天依·戏游九州动态_撒花]",
+                      "jump_url": ""
+                    },
+                    {
+                      "type": "RICH_TEXT_NODE_TYPE_TEXT",
+                      "text": "\n转发关注天依，揪3位小伙伴送出【洛天依随机周边】1份！",
+                      "jump_url": ""
+                    },
+                    {
+                      "type": "RICH_TEXT_NODE_TYPE_EMOJI",
+                      "text": "[洛天依·戏游九州动态_惬意]",
+                      "jump_url": ""
+                    },
+                    {
+                      "type": "RICH_TEXT_NODE_TYPE_TEXT",
+                      "text": "\n\n传承戏曲风华，唱响华风夏韵\n每一个属于《戏游九州》的播放、奖项、荣誉......\n都代表着天依和大家一起努力，成功将这份美好传递到了更远的地方！\n感谢歌曲创作团队的所有老师们，感谢陪伴支持着天依的大家\n陪天依一起，去传承与发现更多美好，谱写更多属于我们的璀璨乐章吧~",
+                      "jump_url": ""
+                    },
+                    {
+                      "type": "RICH_TEXT_NODE_TYPE_EMOJI",
+                      "text": "[洛天依·戏游九州动态_开唱]",
+                      "jump_url": ""
+                    }
+                  ]
+                },
+                "pics": [
+                  {
+                    "url": "http://i0.hdslb.com/bfs/new_dyn/e1e0b767b0009cb0afd0c0dae0e21a4f36081646.jpg",
+                    "width": 1080,
+                    "height": 1920
+                  }
+                ]
+              }
+            }
+          },
+          "module_stat": {
+            "comment": {
+              "count": 961
+            },
+            "forward": {
+              "count": 0
+            },
+            "like": {
+              "count": 6624
+            }
+          }
+        }
+      }
+    }
+  }
+}

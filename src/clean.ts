@@ -141,8 +141,14 @@ function stripTracking(url: URL, rule: Rule) {
         GLOBAL_TRACKING.some((re) => re.test(name)) ||
         rule.drop.some((re) => re.test(name));
 
-  for (const name of [...out.searchParams.keys()]) {
-    if (shouldDrop(name)) out.searchParams.delete(name);
+  for (const name of new Set(out.searchParams.keys())) {
+    // `p=1` names what the bare link shows anyway. Only when every `p` is the
+    // default: `?p=1&p=2` plays part 1, and dropping `p=1` would play part 2.
+    const isDefault =
+      rule.defaults !== undefined &&
+      Object.hasOwn(rule.defaults, name) &&
+      out.searchParams.getAll(name).every((value) => value === rule.defaults![name]);
+    if (isDefault || shouldDrop(name)) out.searchParams.delete(name);
   }
 
   return out;
@@ -230,8 +236,11 @@ function looksLikeFallback(original: URL, resolved: URL, rule: Rule) {
   // Gave up at the site root.
   if (resolved.pathname === '/' || resolved.pathname === '') return true;
 
-  // Dropped path segments, e.g. /r/x/s/<code> -> /r/x/.
-  if (original.pathname.startsWith(resolved.pathname)) return true;
+  // Dropped path segments, e.g. /r/x/s/<code> -> /r/x/. The same path is not
+  // a parent: fxbilibili's /video/<id> names bilibili.com's /video/<id>.
+  const kept = resolved.pathname.split('/').filter(Boolean);
+  const asked = original.pathname.split('/').filter(Boolean);
+  if (kept.length < asked.length && kept.every((segment, index) => segment === asked[index])) return true;
 
   return false;
 }

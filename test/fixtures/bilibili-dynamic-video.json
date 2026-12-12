@@ -1,0 +1,44 @@
+{
+  "code": 0,
+  "message": "0",
+  "data": {
+    "item": {
+      "id_str": "1254596892490203143",
+      "type": "DYNAMIC_TYPE_AV",
+      "modules": {
+        "module_author": {
+          "name": "亚波人杀手",
+          "mid": 3494362816187065,
+          "face": "https://i1.hdslb.com/bfs/face/b4ffd05fae167ffde0fd4a62f6879d030cf54688.jpg",
+          "pub_ts": "1790947002"
+        },
+        "module_dynamic": {
+          "desc": null,
+          "major": {
+            "type": "MAJOR_TYPE_ARCHIVE",
+            "archive": {
+              "aid": "117371490540204",
+              "bvid": "BV1fkaU6SEHc",
+              "title": "英雄混剪",
+              "cover": "http://i1.hdslb.com/bfs/archive/80da3fb4007cb71d381dd44d9589dfcf4943942d.jpg",
+              "desc": "-",
+              "duration_text": "04:09",
+              "jump_url": "//www.bilibili.com/video/BV1fkaU6SEHc"
+            }
+          }
+        },
+        "module_stat": {
+          "comment": {
+            "count": 0
+          },
+          "forward": {
+            "count": 0
+          },
+          "like": {
+            "count": 5
+          }
+        }
+      }
+    }
+  }
+}
