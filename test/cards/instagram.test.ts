@@ -1,8 +1,23 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { after, before } from 'node:test';
 
 import { buildCards } from '../../src/cards/index.ts';
 import { fakeFetch, fixture, fixtureText, imageResponse } from '../../test-support/harness.ts';
+
+// No test in this file may reach the real yt-dlp. The stand-in fails, as
+// yt-dlp did with HTTP 429 from the bot host on 2026-12-20.
+let stub: string;
+before(async () => {
+  stub = await mkdtemp(join(tmpdir(), 'cleanlink-test-'));
+  await writeFile(join(stub, 'yt-dlp'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  process.env.PATH = `${stub}:${process.env.PATH}`;
+});
+after(async () => {
+  await rm(stub, { recursive: true, force: true });
+});
 
 const REEL_HTML = fixtureText('instagram-reel.html');
 const CAROUSEL_PAGE = fixtureText('instagram-carousel-page.html');
@@ -157,9 +172,10 @@ test('a login wall with no mirror answering gets no card', async () => {
 
 const LOGIN_WALL = '<html><head><title>Login • Instagram</title></head></html>';
 const PREVIEW = 'https://www.oginstagram.com/offload/DeKG8FGDKX3/1?thumbnail=1&sig=x';
-const mirrorPage = (title: string, description: string, image = PREVIEW) =>
-  `<html><head><meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:image" content="${image}"></head></html>`;
+const mirrorPage = (title: string, description: string, image = PREVIEW, video = '') =>
+  `<html><head><meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:image" content="${image}">${video && `<meta property="og:video" content="${video.replace(/&/g, '&amp;')}">`}</head></html>`;
 const video = () => new Response('', { status: 200, headers: { 'content-type': 'video/mp4' } });
+const MIRROR_VIDEO = 'https://www.oginstagram.com/offload/DcuMLVagTPh/1?v=2&exp=1800360000&sig=x';
 
 test('behind a login wall, oginstagram gives the text and vxinstagram the other images', async () => {
   const { impl } = fakeFetch([
@@ -224,6 +240,67 @@ test('a reel behind a login wall shows oginstagram\'s still', async () => {
   assert.equal(card!.embeds[0]!.image!.url, PREVIEW);
 });
 
+test('a reel behind a login wall plays oginstagram\'s video, not its still', async () => {
+  const { impl } = fakeFetch([
+    ['https://www.instagram.com/', LOGIN_WALL],
+    [MIRROR_VIDEO, mp4()],
+    ['https://www.oginstagram.com/', mirrorPage('Zerven (@zervennn)', '❤️ 1,670 💬 14 Mie ayam date', PREVIEW, MIRROR_VIDEO)],
+  ]);
+  const [card] = await buildCards('https://www.instagram.com/reel/DcuMLVagTPh/', { fetchImpl: impl });
+
+  assert.equal(card!.files.length, 1);
+  assert.equal(card!.files[0]!.name, 'video.mp4');
+  assert.equal(card!.embeds.length, 1);
+  assert.equal(card!.embeds[0]!.image, undefined, 'the player replaces the still');
+  assert.equal(card!.embeds[0]!.description, 'Mie ayam date\n\n❤️ 1,670 · 💬 14');
+});
+
+test('a reel whose embed page is walled off plays oginstagram\'s video', async () => {
+  // Seen from the bot host on 2026-12-20: the post page answers, the embed
+  // page redirects to the login page, and yt-dlp gets 429.
+  const { impl, calls } = fakeFetch([
+    ['https://www.instagram.com/p/DcuMLVagTPh/embed/captioned/', LOGIN_WALL],
+    ['https://www.instagram.com/', REEL_HTML],
+    [MIRROR_VIDEO, mp4()],
+    ['https://www.oginstagram.com/p/DcuMLVagTPh/', mirrorPage('Dr. Abdul El-Sayed (@abdulelsayed)', '❤️ 1 💬 1 x', PREVIEW, MIRROR_VIDEO)],
+  ]);
+  const [card] = await buildCards(URL, { fetchImpl: impl });
+
+  assert.equal(card!.files.length, 1);
+  assert.equal(card!.embeds[0]!.image, undefined, 'the player replaces the frame');
+  // The text still comes from Instagram itself.
+  assert.equal(card!.embeds[0]!.author!.name, 'Dr. Abdul El-Sayed (@abdulelsayed)');
+  assert.ok(card!.embeds[0]!.description!.startsWith('Heard there’s a reunion'));
+  assert.ok(calls.some((call) => call.url === MIRROR_VIDEO));
+});
+
+test('a photo post whose embed page is walled off keeps its image when the mirror has no video', async () => {
+  const { impl } = fakeFetch([
+    ['https://www.instagram.com/p/AbCdEf12345/embed/captioned/', LOGIN_WALL],
+    ['https://www.instagram.com/', REEL_HTML],
+    ['https://www.oginstagram.com/p/AbCdEf12345/', mirrorPage('x (@x)', '❤️ 1 💬 1 x')],
+  ]);
+  const [card] = await buildCards('https://www.instagram.com/p/AbCdEf12345/', { fetchImpl: impl });
+
+  assert.deepEqual(card!.files, []);
+  assert.equal(card!.embeds[0]!.image!.url, OG_IMAGE);
+});
+
+test('a reel with no video_url that yt-dlp cannot resolve plays oginstagram\'s video', async () => {
+  // Seen with licensed music: the payload marks the post as video, gives its
+  // frame, and names no `video_url`.
+  const { impl } = fakeFetch([
+    ['https://www.instagram.com/p/DcuMLVagTPh/embed/captioned/', `<script>{"is_video":true,"display_url":"${EMBED_FRAME}"}</script>`],
+    ['https://www.instagram.com/', REEL_HTML],
+    [MIRROR_VIDEO, mp4()],
+    ['https://www.oginstagram.com/p/DcuMLVagTPh/', mirrorPage('x (@x)', '❤️ 1 💬 1 x', PREVIEW, MIRROR_VIDEO)],
+  ]);
+  const [card] = await buildCards(URL, { fetchImpl: impl });
+
+  assert.equal(card!.files.length, 1);
+  assert.equal(card!.embeds[0]!.image, undefined, 'the player replaces the frame');
+});
+
 test('when oginstagram fails too, vxinstagram gives the text and one image', async () => {
   const { impl } = fakeFetch([
     ['https://www.instagram.com/', LOGIN_WALL],
@@ -239,7 +316,10 @@ test('when oginstagram fails too, vxinstagram gives the text and one image', asy
 });
 
 test('a working Instagram page never touches the mirrors', async () => {
-  const { impl, calls } = fakeFetch([['https://www.instagram.com/', REEL_HTML]]);
+  const { impl, calls } = fakeFetch([
+    ['https://www.instagram.com/p/AbCdEf12345/embed/captioned/', EMBED_CAROUSEL],
+    ['https://www.instagram.com/', REEL_HTML],
+  ]);
   await buildCards('https://www.instagram.com/p/AbCdEf12345/', { fetchImpl: impl });
   assert.ok(calls.every((call) => call.url.startsWith('https://www.instagram.com/')));
 });

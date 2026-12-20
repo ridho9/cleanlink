@@ -2,10 +2,12 @@
 // the text and embed helpers, and the optional yt-dlp downloader.
 
 import { spawn } from 'node:child_process';
+import { connect } from 'node:net';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { APIEmbed } from 'discord.js';
+import { fetch as fetchWith, ProxyAgent, type Dispatcher } from 'undici';
 import { note } from '../trace.ts';
 
 export type CardEmbed = APIEmbed;
@@ -232,6 +234,77 @@ export function blockquote(lines: string[]): string {
 /** Escape free text from a third party, then fit it into a field. */
 export function toField(text: unknown, max: number): string {
   return clip(escapeMarkdown(text), max);
+}
+
+/** A host that does not answer the proxy connection within this costs little. */
+const PROXY_CONNECT_MS = 2_000;
+/** How long one answer to "is the proxy up" stands. */
+const PROXY_CHECK_MS = 60_000;
+
+/** A proxy for `fetchVia`, and what is known of whether it is up. */
+export interface Proxy {
+  dispatcher: Dispatcher;
+  host: string;
+  port: number;
+  checkedAt: number;
+  up: Promise<boolean>;
+}
+
+/** A proxy at `uri`. It opens tunnels only, so every request is tunnelled. */
+export function proxyFrom(uri: string): Proxy {
+  const { hostname, port } = new URL(uri);
+  return {
+    dispatcher: new ProxyAgent({ uri, proxyTunnel: true }),
+    host: hostname,
+    port: Number(port || 80),
+    checkedAt: 0,
+    up: Promise.resolve(false),
+  };
+}
+
+/** Whether the proxy takes a connection within PROXY_CONNECT_MS. */
+function answers(host: string, port: number): Promise<boolean> {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const socket = connect({ host, port, timeout: PROXY_CONNECT_MS });
+  socket.once('connect', () => resolve(true));
+  socket.once('timeout', () => resolve(false));
+  socket.once('error', () => resolve(false));
+  return promise.finally(() => socket.destroy());
+}
+
+/**
+ * A fetch that goes through the proxy, and straight to the site when the
+ * proxy is down or fails. With no proxy, `direct` itself.
+ *
+ * Whether the proxy is up is checked once a minute, by a plain connection that
+ * concurrent requests share. Requests through a proxy that does not answer
+ * wait for each other: three of them took 2.5, 5 and 7.5 s to fail, past the
+ * request deadline. A request that fails through the proxy marks it down for
+ * the minute. A caller's deadline that passed ends the request: asking again
+ * directly would only add to the wait.
+ */
+export function fetchVia(proxy: Proxy | null, direct: typeof fetch = fetch): typeof fetch {
+  if (!proxy) return direct;
+  return (async (url: string | URL | Request, init: RequestInit = {}) => {
+    if (Date.now() - proxy.checkedAt > PROXY_CHECK_MS) {
+      proxy.checkedAt = Date.now();
+      proxy.up = answers(proxy.host, proxy.port);
+    }
+    if (!(await proxy.up)) {
+      note(`[card] proxy ${proxy.host}:${proxy.port} is down, going direct`);
+      return direct(url, init);
+    }
+    try {
+      return await fetchWith(url as string, { ...(init as object), dispatcher: proxy.dispatcher });
+    } catch (error) {
+      if (init.signal?.aborted) throw error;
+      proxy.checkedAt = Date.now();
+      proxy.up = Promise.resolve(false);
+      const cause = (error as Error & { cause?: Error }).cause?.message ?? (error as Error).message;
+      note(`[card] proxy failed, going direct: ${cause}`);
+      return direct(url, init);
+    }
+  }) as typeof fetch;
 }
 
 /**
@@ -653,14 +726,16 @@ export function extensionOf(url: string): string {
  * caller keeps its still. Spawned with an argv array (never a shell) under a
  * timeout.
  *
- * href is the page URL, already validated by the caller's matcher.
+ * href is the page URL, already validated by the caller's matcher. `proxy`
+ * is an http:// proxy URL for yt-dlp's own requests.
  */
-export async function videoLinks(href: string): Promise<string[]> {
+export async function videoLinks(href: string, proxy?: string): Promise<string[]> {
   try {
     const { stdout } = await run('yt-dlp', [
       '-J',
       '--no-warnings',
       '--no-playlist',
+      ...(proxy ? ['--proxy', proxy] : []),
       href,
     ], { timeout: MEDIA_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024 });
     const urls = progressiveUrls(JSON.parse(stdout) as VideoInfo);
