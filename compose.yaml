@@ -6,6 +6,11 @@ services:
     env_file:
       - path: ${CLEANLINK_ENV_FILE:-/run/agenix/cleanlink-env}
         format: raw
+      # Settings for this host that are not secrets, such as INSTAGRAM_PROXY.
+      # Gitignored; the bot runs without it.
+      - path: host.env
+        format: raw
+        required: false
     user: "1000:1000"
     read_only: true
     tmpfs:

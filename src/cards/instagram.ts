@@ -16,17 +16,21 @@
 // it. The clean frame is shown only when no video can be had.
 //
 // Instagram sometimes answers a server with a login wall: a 200 page with no
-// OpenGraph tags. Only then are two mirrors used, each for what it has:
-// oginstagram for the text, counts and image count, and vxinstagram for the
-// images, which it serves unsigned by index (oginstagram signs all but the
-// first). Both were checked live on 2026-11-05.
+// OpenGraph tags, or an embed page with no payload. Only then are two mirrors
+// used, each for what it has: oginstagram for the text, counts, image count
+// and video, and vxinstagram for the images, which it serves unsigned by index
+// (oginstagram signs all but the first). Both were checked live on 2026-11-05;
+// oginstagram's `og:video` on 2026-12-20, when the embed page and yt-dlp were
+// both walled off from the bot host and every reel fell back to its frame.
 
 import {
   attachMedia,
   playback,
   authorBlock,
+  fetchVia,
   getHtml,
   getJson,
+  proxyFrom,
   readPage,
   INSTAGRAM_PINK,
   MAX_EMBEDS,
@@ -59,6 +63,13 @@ const COUNT_PREFIX = /^([\d.,]+[KMB]?)\s+likes?,\s+([\d.,]+[KMB]?)\s+comments?\s
 /** oginstagram's description: `🖼️ 4 ❤️ 3,578 💬 47 caption`; the image count only on carousels. */
 const MIRROR_PREFIX = /^(?:🖼️\s*(\d+)\s+)?❤️\s*([\d.,]+[KMB]?)\s+💬\s*([\d.,]+[KMB]?)\s*/u;
 
+// Instagram walls the bot host's IP off at times, but not a home connection.
+// With INSTAGRAM_PROXY set, Instagram's own pages go through that proxy
+// (scripts/instagram-proxy.ts) first. The media itself is fetched directly:
+// its signed CDN URL answers any IP.
+const PROXY_URL = process.env.INSTAGRAM_PROXY || undefined;
+const PROXY = PROXY_URL ? proxyFrom(PROXY_URL) : null;
+
 export async function buildInstagramCard(
   { href }: CardInput,
   options: CardOptions,
@@ -69,10 +80,11 @@ export async function buildInstagramCard(
   // exactly the case where Instagram will not answer us, and reaching them must
   // not depend on the failure being a login wall rather than a timeout. Each
   // failure is already in the log, from `request()`.
+  const instagram = { ...options, fetchImpl: fetchVia(PROXY, options.fetchImpl) };
   const [page, embedPage, oembed] = await Promise.all([
-    readPage(href, options).catch(() => null),
-    readPage(`https://www.instagram.com/p/${shortcode}/embed/captioned/`, options).catch(() => null),
-    getJson<InstagramOEmbed>(`https://www.instagram.com/api/v1/oembed/?url=${encodeURIComponent(href)}`, options).catch(() => null),
+    readPage(href, instagram).catch(() => null),
+    readPage(`https://www.instagram.com/p/${shortcode}/embed/captioned/`, instagram).catch(() => null),
+    getJson<InstagramOEmbed>(`https://www.instagram.com/api/v1/oembed/?url=${encodeURIComponent(href)}`, instagram).catch(() => null),
   ]);
 
   // The handler's own URL is only a fallback: an embed-only answer still has a
@@ -121,10 +133,7 @@ export async function buildInstagramCard(
   // Fetched before the frame is chosen: once the player is in the message, the
   // frame only repeats the video's first second.
   const media = embedMedia(embedPage?.html ?? '');
-  // Some reels - seen with licensed music - are marked as video in the payload
-  // but carry no `video_url`. yt-dlp still resolves the same CDN file.
-  const video = media.video ?? (media.isVideo ? await videoLinks(href) : null);
-  const played = await attachMedia(video, options);
+  const played = await attachMedia(await videoFor(media, href, shortcode!, options), options);
   const playing = played.kind !== 'none';
 
   const images = playing ? [] : imagesFor(media, source, oembed);
@@ -154,6 +163,34 @@ function imagesFor(media: InstagramMedia, source: string, oembed: InstagramOEmbe
 
   const single = oembed?.thumbnail_url ?? metaContent(source, 'og:image');
   return single ? [single] : [];
+}
+
+/**
+ * The post's video, best source first; null for a photo post.
+ *
+ * Some reels - seen with licensed music - are marked as video in the payload
+ * but carry no `video_url`; yt-dlp still resolves the same CDN file. An embed
+ * page with no payload at all is a login wall, which says nothing about the
+ * post. In both cases oginstagram is the last source: it names an `og:video`
+ * only for a video, and it answered when yt-dlp got HTTP 429 from the bot host.
+ */
+async function videoFor(media: InstagramMedia, href: string, shortcode: string, options: CardOptions): Promise<string | string[] | null> {
+  if (media.video) return media.video;
+  if (media.isVideo) {
+    // A failure is already in the log, from videoLinks(). The page requests
+    // just checked the proxy, so a proxy that is down is not handed to yt-dlp.
+    const links = await videoLinks(href, PROXY && (await PROXY.up) ? PROXY_URL : undefined);
+    if (links.length > 0) return links;
+  } else if (media.images.length > 0) {
+    return null;
+  } else {
+    note('[card] instagram embed page had no payload');
+  }
+
+  // A failed request is already in the log, from `request()`; the card stands
+  // without the video.
+  const og = await getHtml(`https://www.oginstagram.com/p/${shortcode}/`, options).catch(() => null);
+  return og && metaContent(og.html, 'og:video');
 }
 
 /**
@@ -191,8 +228,9 @@ function handleFrom(title: string, canonical: string): string {
 }
 
 /**
- * The card from the mirrors, for when Instagram walls the bot off. Stills only:
- * a mirror's video path is not checked, and a still beats no card.
+ * The card from the mirrors, for when Instagram walls the bot off. Only
+ * oginstagram's video is used: vxinstagram's video path is not checked, and a
+ * still beats no card.
  */
 async function fromMirrors(shortcode: string, options: CardOptions): Promise<BuiltCard | null> {
   const og = await getHtml(`https://www.oginstagram.com/p/${shortcode}/`, options);
@@ -205,6 +243,7 @@ async function fromMirrors(shortcode: string, options: CardOptions): Promise<Bui
   // oginstagram's own og:image is signed and always a still, video posts
   // included; its other images are signed too, so they come from vxinstagram.
   let preview: string | null = null;
+  let video: string | null = null;
   let from = 'oginstagram';
   if (og && ogTitle) {
     title = ogTitle;
@@ -213,6 +252,7 @@ async function fromMirrors(shortcode: string, options: CardOptions): Promise<Bui
     caption = description.replace(MIRROR_PREFIX, '');
     count = Number(counts?.[1] ?? 1);
     preview = metaContent(og.html, 'og:image');
+    video = metaContent(og.html, 'og:video');
   } else {
     // vxinstagram has the text too, but no image count: one image only.
     const vx = await getHtml(`https://vxinstagram.com/p/${shortcode}/`, options);
@@ -246,6 +286,10 @@ async function fromMirrors(shortcode: string, options: CardOptions): Promise<Bui
   const stats = counts && statLine([['❤️', counts[2]], ['💬', counts[3]]]);
   const text = [caption.trim(), stats].filter(Boolean).join('\n\n');
   if (text) embed.description = toField(text, 4096);
+
+  // The player replaces the still, as on the main path.
+  const played = await attachMedia(video, options);
+  if (played.kind !== 'none') return { embeds: [embed], ...playback(played) };
 
   // An index past the end repeats the last image, so the count must come
   // from oginstagram; without it, one image is all that is safe. A video item

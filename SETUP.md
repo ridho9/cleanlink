@@ -308,10 +308,12 @@ as root on the VPS. This is an alternative to the systemd service above.
 
 Keep `/run/agenix/cleanlink-env` root-only. Set `DISCORD_TOKEN` in that file.
 Optional settings are `GATEWAY_DISPATCH_TIMEOUT_SECONDS` (a positive integer,
-in seconds), `PIXIV_COOKIE`, and `DEBUG` (`1` to enable). Use one `KEY=value`
+in seconds), `PIXIV_COOKIE`, `INSTAGRAM_PROXY` (see below), and `DEBUG` (`1` to
+enable). Use one `KEY=value`
 per line without quotes. Compose passes values as written. Never commit the
 file or its values. For local tests, set `CLEANLINK_ENV_FILE` to an absolute
-path to a separate test file.
+path to a separate test file. Settings that are not secrets can also go in
+`host.env` in the checkout (gitignored, optional, same format).
 
 Only one instance may use a token at a time. Before starting this container
 with the production token, stop and disable the old systemd service.
@@ -332,3 +334,65 @@ docker compose logs
 
 After a rollback, switch back to the release branch before the next update.
 
+## Instagram proxy (home host)
+
+Instagram walls the VPS's datacenter IP off at times: its embed page redirects
+to the login page, and yt-dlp gets HTTP 429. Then a reel gets no video from
+Instagram itself. A home connection does not get this wall. The proxy in
+`scripts/instagram-proxy.ts` runs on an always-on home host and lets the bot
+reach Instagram from there. It opens CONNECT tunnels to `www.instagram.com`
+and `i.instagram.com` only. TLS stays end to end. The video file itself is
+downloaded from the VPS directly.
+
+With `INSTAGRAM_PROXY` set, the bot sends Instagram's own pages and yt-dlp
+through the proxy first. It checks once a minute that the proxy takes a
+connection within 2 seconds. When it does not, the requests go direct, and the
+log says `[card] proxy … is down, going direct`. A request that fails through
+the proxy goes direct too (`[card] proxy failed, going direct`).
+
+1. Let the VPS reach the port, and nothing else: in the Tailscale policy, allow
+   `tag:server` to `<home-tailnet-ip>:47813`. If the home host's firewall
+   still blocks the port, open it on `tailscale0` only. On `legion-nixos` the
+   ACL rule was enough.
+2. On the home host, check out the commit in its own worktree. The proxy needs
+   no packages, only Node:
+
+   ```sh
+   cd ~/Project/cleanlink
+   git worktree add --detach ~/.local/share/cleanlink-proxy <commit>
+   cd ~/.local/share/cleanlink-proxy && mise trust && mise install
+   ```
+
+3. Add the unit `~/.config/systemd/user/cleanlink-proxy.service`:
+
+   ```ini
+   [Unit]
+   Description=cleanlink Instagram proxy
+   StartLimitIntervalSec=0
+
+   [Service]
+   Type=simple
+   WorkingDirectory=%h/.local/share/cleanlink-proxy
+   Environment=PROXY_HOST=<home-tailnet-ip> PROXY_PORT=47813
+   ExecStart=/etc/profiles/per-user/<user>/bin/mise exec -- node scripts/instagram-proxy.ts
+   Restart=always
+   RestartSec=5
+   SyslogIdentifier=cleanlink-proxy
+   NoNewPrivileges=yes
+   PrivateTmp=yes
+
+   [Install]
+   WantedBy=default.target
+   ```
+
+   Then run `systemctl --user daemon-reload && systemctl --user enable --now cleanlink-proxy`.
+   The proxy binds the tailnet address only. If Tailscale is not up yet,
+   `Restart=always` tries again.
+4. On the VPS, add `INSTAGRAM_PROXY=http://<home-tailnet-ip>:47813` to
+   `host.env` in the checkout, and run `docker compose up -d`.
+
+`journalctl --user -u cleanlink-proxy` shows each tunnel, the refused hosts
+and the failed tunnels. To update the proxy, run
+`git -C ~/.local/share/cleanlink-proxy checkout --detach <commit>` and
+`systemctl --user restart cleanlink-proxy`. Do not use `mise run deploy` for
+it: that restarts the bot unit on the bot host.
