@@ -16,12 +16,13 @@
 // it. The clean frame is shown only when no video can be had.
 //
 // Instagram sometimes answers a server with a login wall: a 200 page with no
-// OpenGraph tags, or an embed page with no payload. Only then are two mirrors
-// used, each for what it has: oginstagram for the text, counts, image count
-// and video, and vxinstagram for the images, which it serves unsigned by index
-// (oginstagram signs all but the first). Both were checked live on 2026-11-05;
-// oginstagram's `og:video` on 2026-12-20, when the embed page and yt-dlp were
-// both walled off from the bot host and every reel fell back to its frame.
+// OpenGraph tags, or an embed page with no payload. Only then are other sources
+// used, each for what it has: oginstagram for the text, counts, slide count and
+// video, and yt-dlp for the slides, which oginstagram does not list. When
+// oginstagram has nothing, vxinstagram is asked for the text and one image.
+// oginstagram's `og:video` was checked live on 2026-12-20, when the embed page
+// and yt-dlp were both walled off from the bot host; yt-dlp's slides on
+// 2026-12-26, when only the embed page was, and vxinstagram answered 404.
 
 import {
   attachMedia,
@@ -35,6 +36,7 @@ import {
   INSTAGRAM_PINK,
   MAX_EMBEDS,
   servesImage,
+  slideImages,
   metaContent,
   numberedEmbeds,
   statLine,
@@ -60,8 +62,8 @@ type InstagramMedia = {
 const CAPTION_IN_TITLE = /on Instagram:\s*"?(.*?)"?$/s;
 /** OpenGraph counts: `1M likes, 11K comments - handle on date: …`. */
 const COUNT_PREFIX = /^([\d.,]+[KMB]?)\s+likes?,\s+([\d.,]+[KMB]?)\s+comments?\s*-\s*/i;
-/** oginstagram's description: `🖼️ 4 ❤️ 3,578 💬 47 caption`; the image count only on carousels. */
-const MIRROR_PREFIX = /^(?:🖼️\s*(\d+)\s+)?❤️\s*([\d.,]+[KMB]?)\s+💬\s*([\d.,]+[KMB]?)\s*/u;
+/** oginstagram's description: `🖼️ 4 ❤️ 3,578 💬 47 caption`; the slide count only on carousels, no likes when hidden. */
+const MIRROR_PREFIX = /^(?:🖼️\s*(\d+)\s+)?(?:❤️\s*([\d.,]+[KMB]?)\s+)?💬\s*([\d.,]+[KMB]?)\s*/u;
 
 // Instagram walls the bot host's IP off at times, but not a home connection.
 // With INSTAGRAM_PROXY set, Instagram's own pages go through that proxy
@@ -69,6 +71,8 @@ const MIRROR_PREFIX = /^(?:🖼️\s*(\d+)\s+)?❤️\s*([\d.,]+[KMB]?)\s+💬\s
 // its signed CDN URL answers any IP.
 const PROXY_URL = process.env.INSTAGRAM_PROXY || undefined;
 const PROXY = PROXY_URL ? proxyFrom(PROXY_URL) : null;
+/** The proxy for yt-dlp. The page requests just checked it; one that is down is not handed on. */
+const ytDlpProxy = async () => (PROXY && (await PROXY.up) ? PROXY_URL : undefined);
 
 export async function buildInstagramCard(
   { href }: CardInput,
@@ -133,21 +137,44 @@ export async function buildInstagramCard(
   // Fetched before the frame is chosen: once the player is in the message, the
   // frame only repeats the video's first second.
   const media = embedMedia(embedPage?.html ?? '');
-  const played = await attachMedia(await videoFor(media, href, shortcode!, options), options);
-  const playing = played.kind !== 'none';
+  const { video, mirror } = await videoFor(media, href, shortcode!, options);
+  const played = await attachMedia(video, options);
+  if (played.kind !== 'none') return { embeds: [embed], ...playback(played) };
 
-  const images = playing ? [] : imagesFor(media, source, oembed);
-  if (images.length > 0) {
-    embed.image = { url: images[0] };
-    if (images.length > 1) embed.footer = { text: `Instagram · 1/${images.length}` };
-  }
+  const images = imagesFor(media, source, oembed);
+  // Without the payload, `images` is the first slide at most.
+  const embeds = media.images.length > 0
+    ? withImages(embed, images)
+    : await withSlides(embed, images, slideCount(mirror), href);
+  return { embeds, files: [] };
+}
 
-  const embeds = [
+/** The card's embed with the first image, and one more embed per further image. */
+function withImages(embed: CardEmbed, images: string[], total = images.length): CardEmbed[] {
+  if (images.length === 0) return [embed];
+  embed.image = { url: images[0]! };
+  if (total > 1) embed.footer = { text: `Instagram · 1/${total}` };
+  return [
     embed,
-    ...numberedEmbeds(embed.url, INSTAGRAM_PINK, images, (position, total) => `Instagram · ${position}/${total}`),
+    ...numberedEmbeds(embed.url, INSTAGRAM_PINK, images, (position) => `Instagram · ${position}/${total}`),
   ];
+}
 
-  return { embeds, ...playback(played) };
+/**
+ * The same for a post whose payload is walled off, so its slides come from
+ * yt-dlp. A post known to be a single photo does not wait for it. When yt-dlp
+ * fails, `fallback` is shown and the footer still gives the real count.
+ */
+async function withSlides(embed: CardEmbed, fallback: string[], count: number | null, href: string): Promise<CardEmbed[]> {
+  const slides = count === 1 ? [] : await slideImages(href, await ytDlpProxy());
+  const images = slides.length > 0 ? slides : fallback;
+  return withImages(embed, images, Math.max(count ?? 1, images.length));
+}
+
+/** How many slides oginstagram's page reports; null when it has no such post. */
+function slideCount(mirror: string | null): number | null {
+  if (!mirror || !metaContent(mirror, 'og:title')) return null;
+  return Number(MIRROR_PREFIX.exec(metaContent(mirror, 'og:description') ?? '')?.[1] ?? 1);
 }
 
 /**
@@ -173,16 +200,16 @@ function imagesFor(media: InstagramMedia, source: string, oembed: InstagramOEmbe
  * page with no payload at all is a login wall, which says nothing about the
  * post. In both cases oginstagram is the last source: it names an `og:video`
  * only for a video, and it answered when yt-dlp got HTTP 429 from the bot host.
+ * Its page is returned too, as `mirror`, for the slide count.
  */
-async function videoFor(media: InstagramMedia, href: string, shortcode: string, options: CardOptions): Promise<string | string[] | null> {
-  if (media.video) return media.video;
+async function videoFor(media: InstagramMedia, href: string, shortcode: string, options: CardOptions): Promise<{ video: string | string[] | null; mirror: string | null }> {
+  if (media.video) return { video: media.video, mirror: null };
   if (media.isVideo) {
-    // A failure is already in the log, from videoLinks(). The page requests
-    // just checked the proxy, so a proxy that is down is not handed to yt-dlp.
-    const links = await videoLinks(href, PROXY && (await PROXY.up) ? PROXY_URL : undefined);
-    if (links.length > 0) return links;
+    // A failure is already in the log, from videoLinks().
+    const links = await videoLinks(href, await ytDlpProxy());
+    if (links.length > 0) return { video: links, mirror: null };
   } else if (media.images.length > 0) {
-    return null;
+    return { video: null, mirror: null };
   } else {
     note('[card] instagram embed page had no payload');
   }
@@ -190,7 +217,7 @@ async function videoFor(media: InstagramMedia, href: string, shortcode: string, 
   // A failed request is already in the log, from `request()`; the card stands
   // without the video.
   const og = await getHtml(`https://www.oginstagram.com/p/${shortcode}/`, options).catch(() => null);
-  return og && metaContent(og.html, 'og:video');
+  return { video: og && metaContent(og.html, 'og:video'), mirror: og?.html ?? null };
 }
 
 /**
@@ -238,10 +265,9 @@ async function fromMirrors(shortcode: string, options: CardOptions): Promise<Bui
 
   let title: string;
   let caption = '';
-  let count = 1;
   let counts: RegExpExecArray | null = null;
   // oginstagram's own og:image is signed and always a still, video posts
-  // included; its other images are signed too, so they come from vxinstagram.
+  // included. It does not name the other slides.
   let preview: string | null = null;
   let video: string | null = null;
   let from = 'oginstagram';
@@ -250,11 +276,10 @@ async function fromMirrors(shortcode: string, options: CardOptions): Promise<Bui
     const description = metaContent(og.html, 'og:description') ?? '';
     counts = MIRROR_PREFIX.exec(description);
     caption = description.replace(MIRROR_PREFIX, '');
-    count = Number(counts?.[1] ?? 1);
     preview = metaContent(og.html, 'og:image');
     video = metaContent(og.html, 'og:video');
   } else {
-    // vxinstagram has the text too, but no image count: one image only.
+    // vxinstagram has the text too, but no slide count.
     const vx = await getHtml(`https://vxinstagram.com/p/${shortcode}/`, options);
     const vxTitle = vx && metaContent(vx.html, 'og:title');
     if (!vx || !vxTitle) {
@@ -291,23 +316,8 @@ async function fromMirrors(shortcode: string, options: CardOptions): Promise<Bui
   const played = await attachMedia(video, options);
   if (played.kind !== 'none') return { embeds: [embed], ...playback(played) };
 
-  // An index past the end repeats the last image, so the count must come
-  // from oginstagram; without it, one image is all that is safe. A video item
-  // answers with an MP4, which an embed cannot show, so each is checked.
-  const candidates = Array.from(
-    { length: Math.min(Math.max(count, 1), MAX_EMBEDS) },
-    (_, index) => (index === 0 && preview ? preview : `https://vxinstagram.com/offload/${shortcode}/${index}`),
-  );
-  const stills = await Promise.all(candidates.map((url) => (url === preview ? true : servesImage(url, options))));
-  const images = candidates.filter((_, index) => stills[index]);
-  if (images.length > 0) embed.image = { url: images[0]! };
-  if (images.length > 1) embed.footer = { text: `Instagram · 1/${images.length}` };
-
-  return {
-    embeds: [
-      embed,
-      ...numberedEmbeds(canonical, INSTAGRAM_PINK, images, (position, total) => `Instagram · ${position}/${total}`),
-    ],
-    files: [],
-  };
+  // vxinstagram's image path can lead to a video, which an embed cannot show.
+  const image = preview ?? `https://vxinstagram.com/offload/${shortcode}/0`;
+  const fallback = preview || (await servesImage(image, options)) ? [image] : [];
+  return { embeds: await withSlides(embed, fallback, slideCount(og?.html ?? null), canonical), files: [] };
 }
