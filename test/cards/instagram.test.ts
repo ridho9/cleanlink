@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after, before } from 'node:test';
@@ -8,16 +8,30 @@ import { buildCards } from '../../src/cards/index.ts';
 import { fakeFetch, fixture, fixtureText, imageResponse } from '../../test-support/harness.ts';
 
 // No test in this file may reach the real yt-dlp. The stand-in fails, as
-// yt-dlp did with HTTP 429 from the bot host on 2026-12-20.
+// yt-dlp did with HTTP 429 from the bot host on 2026-12-20, unless
+// `withYtDlp` gives it an answer.
 let stub: string;
 before(async () => {
   stub = await mkdtemp(join(tmpdir(), 'cleanlink-test-'));
-  await writeFile(join(stub, 'yt-dlp'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  await writeFile(join(stub, 'yt-dlp'), `#!/bin/sh\necho "$@" >> '${stub}/calls'\ncat '${stub}/answer.json' 2>/dev/null\n`, { mode: 0o755 });
   process.env.PATH = `${stub}:${process.env.PATH}`;
 });
 after(async () => {
   await rm(stub, { recursive: true, force: true });
 });
+
+/** Run `body` with yt-dlp answering `info` (null: it fails); returns the calls it got. */
+async function withYtDlp(info: unknown, body: () => Promise<void>): Promise<string[]> {
+  await rm(join(stub, 'calls'), { force: true });
+  if (info) await writeFile(join(stub, 'answer.json'), JSON.stringify(info));
+  try {
+    await body();
+  } finally {
+    await rm(join(stub, 'answer.json'), { force: true });
+  }
+  const calls = await readFile(join(stub, 'calls'), 'utf8').catch(() => '');
+  return calls.split('\n').filter(Boolean);
+}
 
 const REEL_HTML = fixtureText('instagram-reel.html');
 const CAROUSEL_PAGE = fixtureText('instagram-carousel-page.html');
@@ -25,6 +39,9 @@ const EMBED_CAROUSEL = fixtureText('instagram-embed-carousel.html');
 const EMBED_VIDEO = fixtureText('instagram-embed-video.html');
 const OEMBED = fixture('instagram-oembed.json');
 const SINGLE_PAGE = fixtureText('instagram-single.html');
+// yt-dlp's answer for a three-slide post, cut down to the fields the card reads.
+const SLIDES = fixture('instagram-yt-dlp-carousel.json');
+const SLIDE_URLS: string[] = SLIDES.entries.map((entry: { thumbnail: string }) => entry.thumbnail);
 
 // The reel's frame, as each page reports it.
 const EMBED_FRAME = /"display_url":"([^"]+)"/.exec(EMBED_VIDEO.replace(/\\/g, ''))![1];
@@ -177,29 +194,24 @@ const mirrorPage = (title: string, description: string, image = PREVIEW, video =
 const video = () => new Response('', { status: 200, headers: { 'content-type': 'video/mp4' } });
 const MIRROR_VIDEO = 'https://www.oginstagram.com/offload/DcuMLVagTPh/1?v=2&exp=1800360000&sig=x';
 
-test('behind a login wall, oginstagram gives the text and vxinstagram the other images', async () => {
+test('behind a login wall, oginstagram gives the text and yt-dlp the slides', async () => {
   const { impl } = fakeFetch([
     ['https://www.instagram.com/', LOGIN_WALL],
     ['https://www.oginstagram.com/p/DeKG8FGDKX3/', mirrorPage('Nil Mısırlıoğlu (@nilsworks)', '🖼️ 3 ❤️ 3,578 💬 47 Best villainess manhwa ever')],
-    ['https://vxinstagram.com/offload/', imageResponse()],
   ]);
-  const [card] = await buildCards('https://www.instagram.com/p/DeKG8FGDKX3/', { fetchImpl: impl });
+  await withYtDlp(SLIDES, async () => {
+    const [card] = await buildCards('https://www.instagram.com/p/DeKG8FGDKX3/', { fetchImpl: impl });
 
-  assert.equal(card!.embeds[0]!.author!.name, 'Nil Mısırlıoğlu (@nilsworks)');
-  assert.equal(card!.embeds[0]!.description, 'Best villainess manhwa ever\n\n❤️ 3,578 · 💬 47');
-  // The count comes from oginstagram: vxinstagram repeats its last image past the end.
-  assert.deepEqual(card!.embeds.map((embed) => embed.image?.url), [
-    PREVIEW,
-    'https://vxinstagram.com/offload/DeKG8FGDKX3/1',
-    'https://vxinstagram.com/offload/DeKG8FGDKX3/2',
-  ]);
-  assert.ok(card!.embeds.every((embed) => embed.url === 'https://www.instagram.com/p/DeKG8FGDKX3/'), 'one gallery, linked to Instagram');
+    assert.equal(card!.embeds[0]!.author!.name, 'Nil Mısırlıoğlu (@nilsworks)');
+    assert.equal(card!.embeds[0]!.description, 'Best villainess manhwa ever\n\n❤️ 3,578 · 💬 47');
+    assert.deepEqual(card!.embeds.map((embed) => embed.image?.url), SLIDE_URLS);
+    assert.ok(card!.embeds.every((embed) => embed.url === 'https://www.instagram.com/p/DeKG8FGDKX3/'), 'one gallery, linked to Instagram');
+  });
 });
 
 test('a page that does not answer falls back to the mirrors', async () => {
   const { impl } = fakeFetch([
     ['https://www.oginstagram.com/p/DeKG8FGDKX3/', mirrorPage('Nil Mısırlıoğlu (@nilsworks)', '🖼️ 3 ❤️ 3,578 💬 47 Best villainess manhwa ever')],
-    ['https://vxinstagram.com/offload/', imageResponse()],
   ]);
   // instagram.com refuses the connection, rather than answering with a login
   // wall. The mirrors exist for exactly this case.
@@ -210,21 +222,79 @@ test('a page that does not answer falls back to the mirrors', async () => {
 
   const [card] = await buildCards('https://www.instagram.com/p/DeKG8FGDKX3/', { fetchImpl: failing });
   assert.equal(card!.embeds[0]!.author!.name, 'Nil Mısırlıoğlu (@nilsworks)');
-  assert.equal(card!.embeds.length, 3);
+  assert.equal(card!.embeds[0]!.image!.url, PREVIEW);
 });
 
-test('a carousel item that is a video is left out, not shown as a broken image', async () => {
-  const { impl, calls } = fakeFetch([
-    ['https://www.instagram.com/', LOGIN_WALL],
-    ['https://www.oginstagram.com/', mirrorPage('Nil (@nilsworks)', '🖼️ 3 ❤️ 3 💬 9 caption')],
-    ['https://vxinstagram.com/offload/DeKG8FGDKX3/1', video()],
-    ['https://vxinstagram.com/offload/', imageResponse()],
+// Seen on 2026-12-26: the post page answers, but the embed page, the only
+// first-party page that lists the slides, redirects to the login page.
+const walledEmbed = (description: string) =>
+  fakeFetch([
+    ['https://www.instagram.com/p/AbCdEf12345/embed/captioned/', LOGIN_WALL],
+    ['https://www.instagram.com/', REEL_HTML],
+    ['https://www.oginstagram.com/p/AbCdEf12345/', mirrorPage('x (@x)', description)],
   ]);
-  const [card] = await buildCards('https://www.instagram.com/p/DeKG8FGDKX3/', { fetchImpl: impl });
+const footers = (card: { embeds: { footer?: { text: string } }[] }) => card.embeds.map((embed) => embed.footer?.text);
 
-  assert.deepEqual(card!.embeds.map((embed) => embed.image?.url), [PREVIEW, 'https://vxinstagram.com/offload/DeKG8FGDKX3/2']);
-  assert.deepEqual(card!.embeds.map((embed) => embed.footer?.text), ['Instagram · 1/2', 'Instagram · 2/2']);
-  assert.ok(!calls.some((call) => call.url === PREVIEW), 'the signed preview is not fetched by the bot');
+test('a carousel whose embed page is walled off shows every slide', async () => {
+  const { impl } = walledEmbed('🖼️ 3  ❤️ 1,076  💬 37 x');
+  const calls = await withYtDlp(SLIDES, async () => {
+    const [card] = await buildCards('https://www.instagram.com/p/AbCdEf12345/', { fetchImpl: impl });
+
+    assert.deepEqual(card!.embeds.map((embed) => embed.image?.url), SLIDE_URLS);
+    assert.deepEqual(footers(card!), ['Instagram · 1/3', 'Instagram · 2/3', 'Instagram · 3/3']);
+    assert.equal(card!.embeds[0]!.author!.name, 'Dr. Abdul El-Sayed (@abdulelsayed)', 'the text still comes from Instagram');
+  });
+  // Without this flag yt-dlp exits 1 on a post that holds only pictures.
+  assert.equal(calls.length, 1);
+  assert.match(calls[0]!, /--ignore-no-formats-error/);
+});
+
+test('a carousel with hidden likes shows every slide', async () => {
+  const { impl } = walledEmbed('🖼️ 3  💬 37 x');
+  await withYtDlp(SLIDES, async () => {
+    const [card] = await buildCards('https://www.instagram.com/p/AbCdEf12345/', { fetchImpl: impl });
+    assert.equal(card!.embeds.length, 3);
+  });
+});
+
+test('a carousel whose slides cannot be listed keeps one image and says how many there are', async () => {
+  const { impl } = walledEmbed('🖼️ 3  ❤️ 1,076  💬 37 x');
+  await withYtDlp(null, async () => {
+    const [card] = await buildCards('https://www.instagram.com/p/AbCdEf12345/', { fetchImpl: impl });
+    assert.deepEqual(card!.embeds.map((embed) => embed.image?.url), [OG_IMAGE]);
+    assert.deepEqual(footers(card!), ['Instagram · 1/3']);
+  });
+});
+
+test('a carousel past the embed limit shows ten slides and the real count', async () => {
+  const { impl } = walledEmbed('🖼️ 12  ❤️ 1,076  💬 37 x');
+  const entries = Array.from({ length: 12 }, (_, index) => ({ thumbnail: `https://scontent.cdninstagram.com/${index}.jpg` }));
+  await withYtDlp({ entries }, async () => {
+    const [card] = await buildCards('https://www.instagram.com/p/AbCdEf12345/', { fetchImpl: impl });
+    assert.equal(card!.embeds.length, 10);
+    assert.equal(footers(card!).at(-1), 'Instagram · 10/12');
+  });
+});
+
+test('a single photo whose embed page is walled off does not wait for yt-dlp', async () => {
+  const { impl } = walledEmbed('❤️ 485  💬 12 x');
+  const calls = await withYtDlp(SLIDES, async () => {
+    const [card] = await buildCards('https://www.instagram.com/p/AbCdEf12345/', { fetchImpl: impl });
+    assert.deepEqual(card!.embeds.map((embed) => embed.image?.url), [OG_IMAGE]);
+    assert.deepEqual(footers(card!), ['Instagram']);
+  });
+  assert.deepEqual(calls, []);
+});
+
+test('the slides do not depend on oginstagram answering', async () => {
+  const { impl } = fakeFetch([
+    ['https://www.instagram.com/p/AbCdEf12345/embed/captioned/', LOGIN_WALL],
+    ['https://www.instagram.com/', REEL_HTML],
+  ]);
+  await withYtDlp(SLIDES, async () => {
+    const [card] = await buildCards('https://www.instagram.com/p/AbCdEf12345/', { fetchImpl: impl });
+    assert.equal(card!.embeds.length, 3);
+  });
 });
 
 test('a reel behind a login wall shows oginstagram\'s still', async () => {

@@ -75,6 +75,7 @@ type RequestOptions = CardOptions & { accept?: string; method?: 'HEAD' };
 type RefusedMedia = { url: string; size: number };
 type VideoFormat = { url?: string; protocol?: string; vcodec?: string; acodec?: string };
 type VideoInfo = { formats?: VideoFormat[] };
+type PlaylistInfo = { entries?: ({ thumbnail?: string } | null)[] };
 /**
  * Run a media tool and return its output.
  *
@@ -149,6 +150,9 @@ export const TIMEOUT_MS = 6000;
 const MEDIA_TIMEOUT_MS = 10_000;
 // A yt-dlp download fetches and merges two streams, so it gets longer.
 const DOWNLOAD_TIMEOUT_MS = 30_000;
+// Listing a three-slide Instagram post took 8 s from the bot host through the
+// proxy, too close to the 10 s that a video link gets.
+const SLIDES_TIMEOUT_MS = 20_000;
 // Card pages run 0.5-1 MB. A body past this cap is an error page or an
 // outright attack, and the deadline alone does not stop it from being read.
 const MAX_BODY_BYTES = 8_000_000;
@@ -743,6 +747,33 @@ export async function videoLinks(href: string, proxy?: string): Promise<string[]
     return urls;
   } catch (error) {
     note(`[card] ${new URL(href).host} video link failed: ${((error as Error & { shortMessage?: string }).shortMessage ?? (error as Error).message).split('\n')[0]}`);
+    return [];
+  }
+}
+
+/**
+ * The full-size picture of every item of a post, in post order, via yt-dlp. A
+ * video item gives its cover.
+ *
+ * As optional as `videoLinks`: a failure, or a post that is not a set, returns
+ * [] and the caller keeps the picture it has.
+ */
+export async function slideImages(href: string, proxy?: string): Promise<string[]> {
+  try {
+    const { stdout } = await run('yt-dlp', [
+      '-J',
+      '--no-warnings',
+      // A picture has no formats, which is otherwise an error.
+      '--ignore-no-formats-error',
+      ...(proxy ? ['--proxy', proxy] : []),
+      href,
+    ], { timeout: SLIDES_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024 });
+    const { entries = [] } = JSON.parse(stdout) as PlaylistInfo;
+    const images = entries.flatMap((entry) => entry?.thumbnail ?? []);
+    note(`[card] ${new URL(href).host} ${images.length} slide(s) via yt-dlp`);
+    return images;
+  } catch (error) {
+    note(`[card] ${new URL(href).host} slides failed: ${(error as Error).message.split('\n')[0]}`);
     return [];
   }
 }

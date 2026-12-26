@@ -22,9 +22,10 @@ export function createProxy(allowed: ReadonlySet<string> = INSTAGRAM): Server {
     res.writeHead(405, { allow: 'CONNECT' }).end();
   });
 
-  server.on('connect', (req, client, head) => {
+  server.on('connect', (req, _duplex, head) => {
     const target = req.url ?? '';
-    const peer = req.socket.remoteAddress;
+    const client = req.socket;
+    const peer = client.remoteAddress;
     if (!allowed.has(target)) {
       console.log(`[proxy] refused ${target} for ${peer}`);
       client.end('HTTP/1.1 403 Forbidden\r\n\r\n');
@@ -48,7 +49,10 @@ export function createProxy(allowed: ReadonlySet<string> = INSTAGRAM): Server {
       if (open) client.destroy();
       else client.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
     });
-    upstream.on('close', () => client.destroy());
+    // Not destroy(): the site closes as soon as it has sent its answer, and the
+    // last of it can still wait here for a slower link to the bot.
+    upstream.on('close', () => client.destroySoon());
+    client.setTimeout(IDLE_MS, () => client.destroy());
     client.on('error', () => upstream.destroy());
     client.on('close', () => upstream.destroy());
   });
