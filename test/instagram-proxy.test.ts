@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, createServer as createTcpServer, type AddressInfo, type Server as TcpServer } from 'node:net';
+import type { Duplex } from 'node:stream';
 import test, { type TestContext } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 
 import { createProxy } from '../scripts/instagram-proxy.ts';
 import { fetchVia, proxyFrom } from '../src/cards/shared.ts';
 
-async function listen(t: TestContext, server: Server): Promise<string> {
+async function listen(t: TestContext, server: Server | TcpServer): Promise<string> {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
@@ -80,4 +82,33 @@ test('a proxy that failed is not asked again for the next requests', async (t) =
   const answers = await Promise.all([proxied(`http://${target}/a`), proxied(`http://${target}/b`)]);
   assert.deepEqual(await Promise.all(answers.map((res) => res.text())), ['direct', 'direct']);
   assert.equal(tunnels, 1, 'no new tunnel was asked for');
+});
+test('a slow reader gets the whole answer after the site has closed', async (t) => {
+  // yt-dlp asks with `Connection: close`: the site closes as soon as it has
+  // sent the page. The site here closes at the moment the reader's link is full
+  // and the last piece still waits in the proxy.
+  let inProxy: Duplex | undefined;
+  let sent = 0;
+  const target = await listen(t, createTcpServer(async (socket) => {
+    while (!inProxy!.writableLength) {
+      sent += 16_384;
+      socket.write(Buffer.alloc(16_384));
+      await setTimeout(1);
+    }
+    socket.end();
+  }));
+  const proxy = createProxy(new Set([target]));
+  proxy.on('connect', (_req, socket) => (inProxy = socket));
+  const proxyHost = await listen(t, proxy);
+
+  const client = connect(Number(proxyHost.split(':')[1]), '127.0.0.1');
+  client.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`);
+  // Nothing is read until the site is done and the proxy has seen it close.
+  while (!inProxy?.writableLength) await setTimeout(1);
+  await setTimeout(50);
+
+  let received = 0;
+  client.on('data', (chunk) => (received += chunk.length));
+  await once(client, 'close');
+  assert.equal(received - 'HTTP/1.1 200 Connection Established\r\n\r\n'.length, sent);
 });
